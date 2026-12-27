@@ -108,6 +108,21 @@ views:
         .reg-item:hover { border-color: #22d3ee; }
         .reg-val { font-family: 'Space Mono', monospace; font-size: 14px; font-weight: 700; color: #fff; text-shadow: 0 0 8px rgba(34, 211, 238, 0.5); white-space: nowrap; }
         .reg-val small { font-size: 10px; color: #94a3b8; text-shadow: none; }
+        /* --- SECTION : RECHARGE MANUELLE (sous les relais) --- */
+        .duo-col { flex: 1 1 340px; display: flex; flex-direction: column; gap: 14px; }
+        .duo-col > .relay-row { margin-bottom: 0; }
+        .rm-row { border-color: #10b981; flex: 1; }
+        .rm-btn { cursor: pointer; align-items: center; transition: all 0.2s ease; }
+        .rm-btn:hover { border-color: #10b981; transform: scale(1.03); }
+        .rm-on { border-color: #10b981; background: rgba(16, 185, 129, 0.15); box-shadow: 0 0 10px rgba(16, 185, 129, 0.25); }
+        .rm-lock { opacity: 0.5; }
+        .rm-state { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #10b981; }
+        .rm-on .rm-state { animation: pulseLive 1s infinite alternate; }
+        .rm-lock .rm-state { color: #ef4444; }
+        .rm-soc { font-family: 'Space Mono', monospace; font-size: 15px; font-weight: 700; color: #fff; }
+        .rm-soc small { font-size: 11px; color: #10b981; }
+        .rm-params { display: flex; gap: 10px; flex-wrap: wrap; }
+        .rm-params .ideal-box { flex: 1; cursor: pointer; justify-content: space-between; }
         /* --- SECTION : COMPTEURS RELAIS --- */
         .relay-row { display: flex; flex-direction: column; background: #0b1121; border: 1px dashed #f59e0b; border-radius: 12px; padding: 16px 14px; margin-bottom: 24px; gap: 15px; }
         .relay-header { font-size: 12px; color: #f59e0b; font-weight: 800; letter-spacing: 2px; display: flex; align-items: center; gap: 8px; text-transform: uppercase; }
@@ -211,7 +226,9 @@ views:
       ] %}
       {# ===================================================================== #}
 
-      {% set KITS = ['kit1', 'kit2', 'kit3'] %}
+      {# Installation à 2 kits : le Kit 3 absent n'est ni affiché ni compté #}
+      {% set a3 = states.sensor.zendure_kit3_electriclevel is not none %}
+      {% set KITS = ['kit1', 'kit2'] + (['kit3'] if a3 else []) %}
       {% set seuil_gros = states('input_number.zendure_reglage_seuil_gros_conso') | float(30) %}
       {# --- MÉTÉO ET ALERTE HIVER --- #}
       {% set temp_ext = states(cfg_temp_ext) | float(15) if cfg_temp_ext else 15 %}
@@ -228,33 +245,15 @@ views:
       {% set raw_at = states('sensor.zendure_kit1_hypertmp') | float(0) %}{% set t_at = ((raw_at - 273.15) if raw_at > 200 else raw_at) | round(1) %}
       {% set raw_es = states('sensor.zendure_kit2_hypertmp') | float(0) %}{% set t_es = ((raw_es - 273.15) if raw_es > 200 else raw_es) | round(1) %}
       {% set raw_ou = states('sensor.zendure_kit3_hypertmp') | float(0) %}{% set t_ou = ((raw_ou - 273.15) if raw_ou > 200 else raw_ou) | round(1) %}
-      {% set froid_detecte = (temp_ext < 5) or (gel_ext > 0) or (t_at < 10) or (t_es < 10) or (t_ou < 10) %}
-      {% set config_vulnerable = (cible_min_soc_at < 30) or (cible_min_soc_es < 30) or (cible_min_soc_ou < 30) %}
-      {# --- CONSIGNES --- #}
-      {% set ideal_at = states('sensor.zendure_consigne_ideale_kit1') | float(0) | round(0) %}
-      {% set ideal_es = states('sensor.zendure_consigne_ideale_kit2') | float(0) | round(0) %}
-      {% set ideal_ou = states('sensor.zendure_consigne_ideale_kit3') | float(0) | round(0) %}
-      {# --- PILOTAGE ET CALIBRAGE --- #}
+      {% set froid_detecte = (temp_ext < 5) or (gel_ext > 0) or (t_at < 10) or (t_es < 10) or (a3 and t_ou < 10) %}
+      {% set config_vulnerable = (cible_min_soc_at < 30) or (cible_min_soc_es < 30) or (a3 and cible_min_soc_ou < 30) %}
+      {# --- PILOTAGE --- #}
       {% set etat_pilotage = states('input_boolean.zendure_pilotage_actif') %}
       {% set limite_ha = states('input_number.zendure_limite_injection_max') | float(0) | round(0) %}
       {% set mode_reseau = states('input_boolean.zendure_mode_hiver') %}
-      {% set mode_export = states('input_boolean.zendure_calibrage_auto') %}
-      {% set calib_at = states('input_boolean.zendure_calibrage_kit1') %}
-      {% set calib_es = states('input_boolean.zendure_calibrage_kit2') %}
-      {% set calib_ou = states('input_boolean.zendure_calibrage_kit3') %}
-      {% set arme_at = states('input_boolean.zendure_armement_calibrage_kit1') %}
-      {% set arme_es = states('input_boolean.zendure_armement_calibrage_kit2') %}
-      {% set arme_ou = states('input_boolean.zendure_armement_calibrage_kit3') %}
-      {% set dec_at = states('sensor.zendure_decompte_calibrage_kit1') | int(0) %}
-      {% set dec_es = states('sensor.zendure_decompte_calibrage_kit2') | int(0) %}
-      {% set dec_ou = states('sensor.zendure_decompte_calibrage_kit3') | int(0) %}
-      {# --- COMPTEURS DE RELAIS --- #}
-      {% set rel_at_ac = states('counter.zendure_commutations_kit1_ac_mode') | int(0) %}
-      {% set rel_at_gr = states('counter.zendure_commutations_kit1_grid_reverse') | int(0) %}
-      {% set rel_es_ac = states('counter.zendure_commutations_kit2_ac_mode') | int(0) %}
-      {% set rel_es_gr = states('counter.zendure_commutations_kit2_grid_reverse') | int(0) %}
-      {% set rel_ou_ac = states('counter.zendure_commutations_kit3_ac_mode') | int(0) %}
-      {% set rel_ou_gr = states('counter.zendure_commutations_kit3_grid_reverse') | int(0) %}
+      {% set calib_auto = states('input_boolean.zendure_calibrage_auto') %}
+      {% set enchaine = states('input_boolean.zendure_calibrage_enchaine') %}
+      {% set compteur_ok = not is_state('binary_sensor.zendure_compteur_reseau_ok', 'off') %}
       {# --- COÛTS --- #}
       {% set prix_elec = states('input_number.zendure_prix_kwh') | float(0.20) %}
       {% set conso_hier = states(cfg_conso_hier) | float(0) if cfg_conso_hier else 0 %}
@@ -397,7 +396,7 @@ views:
           <div style="position: relative; width: 100%; height: 86px;">
 
             <div style="position: absolute; left: 25%; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px;">
-              <div style="width: 44px; height: 60px; border: 2px solid #475569; border-radius: 6px; padding: 2px; position:relative; background:#0f172a; display: flex; flex-direction: column; justify-content: flex-end; align-items: center;" class="{% if is_discharging %}pulse-discharge{% endif %}" style="--lvl-c: {{ bat_level_color }};">
+              <div style="width: 44px; height: 60px; border: 2px solid #475569; border-radius: 6px; padding: 2px; position:relative; background:#0f172a; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; --lvl-c: {{ bat_level_color }};" class="{% if is_discharging %}pulse-discharge{% endif %}">
                 <div style="position: absolute; top: -6px; left: 10px; right: 10px; height: 4px; background: #475569; border-radius: 2px 2px 0 0;"></div>
                 <div style="height: {{ soc }}%; background: {{ bat_level_color }}; width: 100%; border-radius: 2px; transition: height 0.5s;" class="{% if is_charging %}pulse-charge{% endif %}"></div>
                 <div style="position:absolute; top:0; left:0; width:100%; height:100%; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:800; color:#fff; text-shadow:0 0 4px #000; z-index: 2;">{{ soc }}%</div>
@@ -435,7 +434,7 @@ views:
               <span style="font-size: 14px;">⚡</span> {{ prix_elec }} €/kWh
             </div>
 
-            <div class="cd-live"><div class="cd-dot"></div> ZENDURE MULTI-KIT v2</div>
+            <div class="cd-live"><div class="cd-dot"></div> ZENDURE MULTI-KIT v2.1</div>
           </div>
         </div>
 
@@ -446,9 +445,9 @@ views:
           <div class="ideal-row box-cibles">
             <div class="ideal-title" style="color: #38bdf8;">🎯 Cibles HA :</div>
             <div class="ideal-metrics">
-              <div class="ideal-box"><span class="ideal-label">KIT 1</span><span class="ideal-val">{{ ideal_at }} W</span></div>
-              <div class="ideal-box"><span class="ideal-label">KIT 2</span><span class="ideal-val">{{ ideal_es }} W</span></div>
-              <div class="ideal-box"><span class="ideal-label">KIT 3</span><span class="ideal-val">{{ ideal_ou }} W</span></div>
+              {% for k in KITS %}
+              <div class="ideal-box"><span class="ideal-label">KIT {{ k[-1] }}</span><span class="ideal-val">{{ states('sensor.zendure_consigne_ideale_' ~ k) | float(0) | round(0) }} W</span></div>
+              {% endfor %}
             </div>
           </div>
 
@@ -458,27 +457,14 @@ views:
             <div style="display: flex; gap: 15px; align-items: center; flex-wrap: wrap; width: 100%;">
               <div class="ideal-title" style="color: #94a3b8; width: 100%;">🔋 ÉTAT SOC MINI :</div>
               <div class="ideal-metrics" style="width: 100%;">
-                <!-- KIT 1 -->
-                <div class="ideal-box" style="border: 1px solid {% if minsoc_at >= 30 %}rgba(16,185,129,0.3){% else %}rgba(245,158,11,0.3){% endif %}; background: rgba(30,41,59,0.5);">
-                  <span class="ideal-label">KIT 1</span>
-                  <span style="font-family:'Space Mono',monospace; font-size:12px; font-weight:700; color:{% if minsoc_at >= 30 %}#10b981{% else %}#f59e0b{% endif %};">
-                    {{ minsoc_at }}% ({{ t_at }}°C)
-                  </span>
+                {% for k in KITS %}
+                {% set ms = {'kit1': minsoc_at, 'kit2': minsoc_es, 'kit3': minsoc_ou}[k] %}
+                {% set tk = {'kit1': t_at, 'kit2': t_es, 'kit3': t_ou}[k] %}
+                <div class="ideal-box" style="border: 1px solid {{ 'rgba(16,185,129,0.3)' if ms >= 30 else 'rgba(245,158,11,0.3)' }}; background: rgba(30,41,59,0.5);">
+                  <span class="ideal-label">KIT {{ k[-1] }}</span>
+                  <span style="font-family:'Space Mono',monospace; font-size:12px; font-weight:700; color:{{ '#10b981' if ms >= 30 else '#f59e0b' }};">{{ ms }}% ({{ tk }}°C)</span>
                 </div>
-                <!-- KIT 2 -->
-                <div class="ideal-box" style="border: 1px solid {% if minsoc_es >= 30 %}rgba(16,185,129,0.3){% else %}rgba(245,158,11,0.3){% endif %}; background: rgba(30,41,59,0.5);">
-                  <span class="ideal-label">KIT 2</span>
-                  <span style="font-family:'Space Mono',monospace; font-size:12px; font-weight:700; color:{% if minsoc_es >= 30 %}#10b981{% else %}#f59e0b{% endif %};">
-                    {{ minsoc_es }}% ({{ t_es }}°C)
-                  </span>
-                </div>
-                <!-- KIT 3 -->
-                <div class="ideal-box" style="border: 1px solid {% if minsoc_ou >= 30 %}rgba(16,185,129,0.3){% else %}rgba(245,158,11,0.3){% endif %}; background: rgba(30,41,59,0.5);">
-                  <span class="ideal-label">KIT 3</span>
-                  <span style="font-family:'Space Mono',monospace; font-size:12px; font-weight:700; color:{% if minsoc_ou >= 30 %}#10b981{% else %}#f59e0b{% endif %};">
-                    {{ minsoc_ou }}% ({{ t_ou }}°C)
-                  </span>
-                </div>
+                {% endfor %}
               </div>
             </div>
 
@@ -510,9 +496,14 @@ views:
                   <span class="ideal-val" style="color: {{ '#10b981' if mode_reseau == 'on' else '#ef4444' }};">{{ 'ACTIF' if mode_reseau == 'on' else 'OFF' }}</span>
                 </div>
 
-                <div class="control-badge {{ 'active' if mode_export == 'on' else 'inactive' }}" onclick="this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: 'input_boolean.zendure_calibrage_auto' } }));">
+                <div class="control-badge {{ 'active' if calib_auto == 'on' else 'inactive' }}" onclick="this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: 'input_boolean.zendure_calibrage_auto' } }));">
                   <span class="ideal-label">CALIB. AUTO</span>
-                  <span class="ideal-val" style="color: {{ '#10b981' if mode_export == 'on' else '#ef4444' }};">{{ 'ON' if mode_export == 'on' else 'OFF' }}</span>
+                  <span class="ideal-val" style="color: {{ '#10b981' if calib_auto == 'on' else '#ef4444' }};">{{ 'ON' if calib_auto == 'on' else 'OFF' }}</span>
+                </div>
+
+                <div class="control-badge {{ 'active' if enchaine == 'on' else 'inactive' }}" onclick="this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: 'input_boolean.zendure_calibrage_enchaine' } }));">
+                  <span class="ideal-label">ENCHAÎNER</span>
+                  <span class="ideal-val" style="color: {{ '#10b981' if enchaine == 'on' else '#ef4444' }};">{{ 'ON' if enchaine == 'on' else 'OFF' }}</span>
                 </div>
 
                 <div class="control-badge {{ 'active' if etat_pilotage == 'on' else 'inactive' }}" onclick="this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: 'input_boolean.zendure_pilotage_actif' } }));">
@@ -533,13 +524,15 @@ views:
                 </div>
               </div>
 
-              <!-- DROITE : MÉTÉO PRÉVUE (ORANGE) -->
+              <!-- DROITE : MÉTÉO PRÉVUE (ORANGE), masquée si non configurée -->
+              {% if cfg_prevision %}
               <div class="control-box" style="flex: 1; border: 1px dashed #f59e0b; padding: 14px; min-width: 120px;">
                 <div class="control-title" style="color: #f59e0b; font-size: 11px; justify-content: center; margin-bottom: 8px;">☀️ DEMAIN</div>
                 <div class="control-badge" style="background: rgba(245, 158, 11, 0.15); border-color: #f59e0b; justify-content: center;" onclick="this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: '{{ cfg_prevision }}' } }));">
                   <span class="ideal-val" style="color: #fcd34d; font-size: 14px;">{{ prev_demain }} kWh</span>
                 </div>
               </div>
+              {% endif %}
 
             </div>
 
@@ -555,24 +548,15 @@ views:
               <div style="flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 15px;">
                 <div class="control-title title-calibrage">🔧 CALIBRAGE :</div>
                 <div class="btn-group">
-                  <div class="control-badge {% if calib_at == 'on' %}active{% elif arme_at == 'on' %}pending{% else %}inactive{% endif %}" onclick="this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: '{% if calib_at == "on" %}input_boolean.zendure_calibrage_kit1{% else %}input_boolean.zendure_armement_calibrage_kit1{% endif %}' } }));">
-                    <span class="ideal-label">KIT 1</span>
-                    <span class="ideal-val" style="color: {% if calib_at == 'on' %}#10b981{% elif arme_at == 'on' %}#f59e0b{% else %}#ef4444{% endif %}; font-size: 11px;">
-                      {% if calib_at == 'on' %}EN COURS{% elif arme_at == 'on' %}ARMÉ ⏳{% else %}OFF{% endif %}
-                    </span>
+                  {% for k in KITS %}
+                  {% set cal = is_state('input_boolean.zendure_calibrage_' ~ k, 'on') %}
+                  {% set zen = is_state('sensor.zendure_' ~ k ~ '_socstatus', 'calibrating') %}
+                  {% set arme = is_state('input_boolean.zendure_armement_calibrage_' ~ k, 'on') %}
+                  <div class="control-badge {{ 'active' if cal or zen else ('pending' if arme else 'inactive') }}" onclick="this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: 'input_boolean.zendure_{{ 'calibrage' if cal else 'armement_calibrage' }}_{{ k }}' } }));">
+                    <span class="ideal-label">KIT {{ k[-1] }}</span>
+                    <span class="ideal-val" style="color: {{ '#10b981' if cal or zen else ('#f59e0b' if arme else '#ef4444') }}; font-size: 11px;">{{ 'EN COURS' if cal else ('ZENDURE' if zen else ('ARMÉ ⏳' if arme else 'OFF')) }}</span>
                   </div>
-                  <div class="control-badge {% if calib_es == 'on' %}active{% elif arme_es == 'on' %}pending{% else %}inactive{% endif %}" onclick="this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: '{% if calib_es == "on" %}input_boolean.zendure_calibrage_kit2{% else %}input_boolean.zendure_armement_calibrage_kit2{% endif %}' } }));">
-                    <span class="ideal-label">KIT 2</span>
-                    <span class="ideal-val" style="color: {% if calib_es == 'on' %}#10b981{% elif arme_es == 'on' %}#f59e0b{% else %}#ef4444{% endif %}; font-size: 11px;">
-                      {% if calib_es == 'on' %}EN COURS{% elif arme_es == 'on' %}ARMÉ ⏳{% else %}OFF{% endif %}
-                    </span>
-                  </div>
-                  <div class="control-badge {% if calib_ou == 'on' %}active{% elif arme_ou == 'on' %}pending{% else %}inactive{% endif %}" onclick="this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: '{% if calib_ou == "on" %}input_boolean.zendure_calibrage_kit3{% else %}input_boolean.zendure_armement_calibrage_kit3{% endif %}' } }));">
-                    <span class="ideal-label">KIT 3</span>
-                    <span class="ideal-val" style="color: {% if calib_ou == 'on' %}#10b981{% elif arme_ou == 'on' %}#f59e0b{% else %}#ef4444{% endif %}; font-size: 11px;">
-                      {% if calib_ou == 'on' %}EN COURS{% elif arme_ou == 'on' %}ARMÉ ⏳{% else %}OFF{% endif %}
-                    </span>
-                  </div>
+                  {% endfor %}
                 </div>
               </div>
 
@@ -584,27 +568,14 @@ views:
                 <div class="control-title" style="color: #94a3b8; font-size: 10px;">📅 SANTÉ CYCLE :</div>
 
                 <div style="display: flex; flex-direction: column; gap: 6px;">
-                  <!-- LIGNE KIT 1 -->
+                  {% for k in KITS %}
+                  {% set dec = states('sensor.zendure_decompte_calibrage_' ~ k) | int(0) %}
+                  {% set nc = as_datetime(states('sensor.zendure_' ~ k ~ '_next_calibration'), None) %}
                   <div style="display: flex; justify-content: space-between; align-items: center;">
-                    <span style="font-size: 10px; color: #64748b; font-weight: 800;">KIT 1</span>
-                    <span class="age-badge {% if dec_at > 10 %}age-safe{% elif dec_at >= 0 %}age-warn{% else %}age-alert{% endif %}">
-                      J{% if dec_at >= 0 %}-{{ dec_at }}{% else %}+{{ dec_at | abs }} ⚠️{% endif %}
-                    </span>
+                    <span style="font-size: 10px; color: #64748b; font-weight: 800; line-height: 1.5;">KIT {{ k[-1] }}{% if nc %}<br><span style="font-family: 'Space Mono', monospace; font-size: 11px; font-weight: 700; color: #cbd5e1; white-space: nowrap;">{{ as_local(nc).strftime('%d/%m %Hh%M') }}</span>{% endif %}</span>
+                    <span class="age-badge {{ 'age-safe' if dec > 10 else ('age-warn' if dec >= 0 else 'age-alert') }}">J{{ '-' ~ dec if dec >= 0 else '+' ~ (dec | abs) ~ ' ⚠️' }}</span>
                   </div>
-                  <!-- LIGNE KIT 2 -->
-                  <div style="display: flex; justify-content: space-between; align-items: center;">
-                    <span style="font-size: 10px; color: #64748b; font-weight: 800;">KIT 2</span>
-                    <span class="age-badge {% if dec_es > 10 %}age-safe{% elif dec_es >= 0 %}age-warn{% else %}age-alert{% endif %}">
-                      J{% if dec_es >= 0 %}-{{ dec_es }}{% else %}+{{ dec_es | abs }} ⚠️{% endif %}
-                    </span>
-                  </div>
-                  <!-- LIGNE KIT 3 -->
-                  <div style="display: flex; justify-content: space-between; align-items: center;">
-                    <span style="font-size: 10px; color: #64748b; font-weight: 800;">KIT 3</span>
-                    <span class="age-badge {% if dec_ou > 10 %}age-safe{% elif dec_ou >= 0 %}age-warn{% else %}age-alert{% endif %}">
-                      J{% if dec_ou >= 0 %}-{{ dec_ou }}{% else %}+{{ dec_ou | abs }} ⚠️{% endif %}
-                    </span>
-                  </div>
+                  {% endfor %}
                 </div>
 
               </div>
@@ -614,26 +585,14 @@ views:
             <div class="control-box box-minsoc" style="flex: 1;">
               <div class="control-title title-minsoc">🔋 CIBLE SOC MIN. :</div>
               <div class="btn-group">
-                <div class="control-badge minsoc" onclick="this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: 'input_number.zendure_cible_min_soc_kit1' } }));">
-                  <span class="ideal-label">KIT 1</span>
-                  <span class="ideal-val" style="color: #38bdf8;">
-                    {% if cible_min_soc_at != minsoc_at %}⏳ {{ cible_min_soc_at }}%{% else %}{{ minsoc_at }}%{% endif %}
-                  </span>
+                {% for k in KITS %}
+                {% set ms = {'kit1': minsoc_at, 'kit2': minsoc_es, 'kit3': minsoc_ou}[k] %}
+                {% set cms = {'kit1': cible_min_soc_at, 'kit2': cible_min_soc_es, 'kit3': cible_min_soc_ou}[k] %}
+                <div class="control-badge minsoc" onclick="this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: 'input_number.zendure_cible_min_soc_{{ k }}' } }));">
+                  <span class="ideal-label">KIT {{ k[-1] }}</span>
+                  <span class="ideal-val" style="color: #38bdf8;">{{ '⏳ ' if cms != ms }}{{ cms }}%</span>
                 </div>
-
-                <div class="control-badge minsoc" onclick="this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: 'input_number.zendure_cible_min_soc_kit2' } }));">
-                  <span class="ideal-label">KIT 2</span>
-                  <span class="ideal-val" style="color: #38bdf8;">
-                    {% if cible_min_soc_es != minsoc_es %}⏳ {{ cible_min_soc_es }}%{% else %}{{ minsoc_es }}%{% endif %}
-                  </span>
-                </div>
-
-                <div class="control-badge minsoc" onclick="this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: 'input_number.zendure_cible_min_soc_kit3' } }));">
-                  <span class="ideal-label">KIT 3</span>
-                  <span class="ideal-val" style="color: #38bdf8;">
-                    {% if cible_min_soc_ou != minsoc_ou %}⏳ {{ cible_min_soc_ou }}%{% else %}{{ minsoc_ou }}%{% endif %}
-                  </span>
-                </div>
+                {% endfor %}
               </div>
             </div>
 
@@ -642,26 +601,42 @@ views:
         </div>
 
         <div class="duo-row">
+        <div class="duo-col">
         <!-- --- CADRE 3 : COMPTEURS DES RELAIS --- -->
         <div class="relay-row">
           <div class="relay-header">🔄 Compteurs des relais</div>
           <div class="relay-content">
+            {% for k in KITS %}
             <div class="relay-group">
-              <div class="relay-title">Kit 1</div>
-              <div class="ideal-box"><span class="ideal-label">MODE AC</span><span class="relay-val" style="color:#f59e0b;">{{ rel_at_ac }}</span></div>
-              <div class="ideal-box"><span class="ideal-label">EXPORT</span><span class="relay-val" style="color:#f59e0b;">{{ rel_at_gr }}</span></div>
+              <div class="relay-title">Kit {{ k[-1] }}</div>
+              <div class="ideal-box"><span class="ideal-label">MODE AC</span><span class="relay-val" style="color:#f59e0b;">{{ states('counter.zendure_commutations_' ~ k ~ '_ac_mode') | int(0) }}</span></div>
+              <div class="ideal-box"><span class="ideal-label">EXPORT</span><span class="relay-val" style="color:#f59e0b;">{{ states('counter.zendure_commutations_' ~ k ~ '_grid_reverse') | int(0) }}</span></div>
             </div>
-            <div class="relay-group">
-              <div class="relay-title">Kit 2</div>
-              <div class="ideal-box"><span class="ideal-label">MODE AC</span><span class="relay-val" style="color:#f59e0b;">{{ rel_es_ac }}</span></div>
-              <div class="ideal-box"><span class="ideal-label">EXPORT</span><span class="relay-val" style="color:#f59e0b;">{{ rel_es_gr }}</span></div>
-            </div>
-            <div class="relay-group">
-              <div class="relay-title">Kit 3</div>
-              <div class="ideal-box"><span class="ideal-label">MODE AC</span><span class="relay-val" style="color:#f59e0b;">{{ rel_ou_ac }}</span></div>
-              <div class="ideal-box"><span class="ideal-label">EXPORT</span><span class="relay-val" style="color:#f59e0b;">{{ rel_ou_gr }}</span></div>
-            </div>
+            {% endfor %}
           </div>
+        </div>
+
+        <!-- --- CADRE 3 ter : RECHARGE MANUELLE --- -->
+        {% set rm_cible = states('input_number.zendure_recharge_manuelle_cible') | float(50) | int %}
+        {% set rm_pw = (states('input_number.zendure_reglage_calibrage_recharge') | int(0)) or 400 %}
+        <div class="relay-row rm-row">
+          <div class="relay-header" style="color:#10b981;">🔋 Recharge manuelle</div>
+          <div class="relay-content">
+            {% for k in KITS %}
+            {% set rm_on = is_state('input_boolean.zendure_recharge_manuelle_' ~ k, 'on') %}
+            {% set rm_cal = is_state('input_boolean.zendure_calibrage_' ~ k, 'on') or is_state('sensor.zendure_' ~ k ~ '_socstatus', 'calibrating') %}
+            <div class="relay-group rm-btn {{ 'rm-on' if rm_on else ('rm-lock' if rm_cal else '') }}" onclick="this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: 'input_boolean.zendure_recharge_manuelle_{{ k }}' } }));">
+              <div class="relay-title">Kit {{ k[-1] }}</div>
+              <div class="rm-state">{{ '⚡ EN CHARGE' if rm_on else ('CALIBRAGE' if rm_cal else '▶ LANCER') }}</div>
+              <div class="rm-soc">{{ states('sensor.zendure_' ~ k ~ '_electriclevel') | int(0) }} %{% if rm_on %} <small>→ {{ rm_cible }} %</small>{% endif %}</div>
+            </div>
+            {% endfor %}
+          </div>
+          <div class="rm-params">
+            <div class="ideal-box reg-item" onclick="this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: 'input_number.zendure_recharge_manuelle_cible' } }));"><span class="ideal-label">CIBLE</span><span class="reg-val">{{ rm_cible }}<small> %</small></span></div>
+            <div class="ideal-box reg-item" onclick="this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: 'input_number.zendure_reglage_calibrage_recharge' } }));"><span class="ideal-label">PUISSANCE</span><span class="reg-val">{{ rm_pw }}<small> W</small></span></div>
+          </div>
+        </div>
         </div>
 
           <!-- --- CADRE 3 bis : REGLAGES REGULATION --- -->
@@ -671,7 +646,7 @@ views:
             {%- set rg_groups = [
               ('Consigne', [('coussin_normal','Coussin','W'),('coussin_charge_reseau','Coussin AC','W'),('seuil_gros_conso','Gros conso','W'),('seuil_ordre','Écart ordre','W'),('marge_anti_nuage','Anti-nuage','W'),('tampon_bypass','Tampon bypass','W')]),
               ('Batterie', [('marge_soc','Marge SOC','%'),('marge_soc_jour_gris','Marge gris','%'),('bypass_on','Bypass ON','%'),('bypass_off','Bypass OFF','%')]),
-              ('Calibrage', [('calibrage_charge','Charge','W'),('calibrage_decharge','Décharge','W'),('calibrage_fin','Fin','%')])
+              ('Calibrage et sécurité', [('calibrage_charge','Charge','W'),('calibrage_decharge','Décharge','W'),('calibrage_fin','Fin','%'),('calibrage_recharge','Recharge','W'),('compteur_fige','Compteur figé','min')])
             ] %}
             {%- for g in rg_groups %}
             <div class="relay-group">
@@ -690,7 +665,7 @@ views:
         <div class="kits-grid">
           {{ kit_module('Kit 1', pv1_at, pv2_at, p_at_tot, h_at, b_at, soc_at, t_at, rem_at) }}
           {{ kit_module('Kit 2', pv1_es, pv2_es, p_es_tot, h_es, b_es, soc_es, t_es, rem_es) }}
-          {{ kit_module('Kit 3', pv1_ou, pv2_ou, p_ou_tot, h_ou, b_ou, soc_ou, t_ou, rem_ou) }}
+          {% if a3 %}{{ kit_module('Kit 3', pv1_ou, pv2_ou, p_ou_tot, h_ou, b_ou, soc_ou, t_ou, rem_ou) }}{% endif %}
         </div>
 
         <!-- LIGNE 3 BLOCS : SOLAIRE -> MAISON <-> ENEDIS -->
@@ -762,7 +737,7 @@ views:
             <div class="tie-icon">🗼</div>
             <div class="tie-title">{% if is_exporting %}Surplus Exporté{% else %}Soutirage Réseau{% endif %}</div>
             <div class="tie-val">{{ p_grid_abs | round(0) }} <span style="font-size:14px">W</span></div>
-            <div style="font-size:10px; color:#64748b; margin-top:8px;">COMPTEUR</div>
+            <div style="font-size:10px; color:#64748b; margin-top:8px;">{{ 'COMPTEUR' if compteur_ok else '⚠ COMPTEUR FIGÉ OU PERDU' }}</div>
           </div>
 
         </div>
@@ -785,31 +760,41 @@ views:
 
         <!-- METRIQUES GLOBALES DU COMPTEUR -->
         <div class="metrics-grid">
+          {% if cfg_tension %}
           <div class="metric-card" style="--theme: #38bdf8;">
             <div class="mc-title">Tension</div>
-            <div><span class="mc-val">{{ states(cfg_tension) if cfg_tension else '—' }}</span><span class="mc-unit">V</span></div>
+            <div><span class="mc-val">{{ states(cfg_tension) }}</span><span class="mc-unit">V</span></div>
           </div>
+          {% endif %}
+          {% if cfg_courant %}
           <div class="metric-card" style="--theme: #f59e0b;">
             <div class="mc-title">Intensité</div>
-            <div><span class="mc-val">{{ states(cfg_courant) if cfg_courant else '—' }}</span><span class="mc-unit">A</span></div>
+            <div><span class="mc-val">{{ states(cfg_courant) }}</span><span class="mc-unit">A</span></div>
           </div>
+          {% endif %}
+          {% if cfg_cosphi %}
           <div class="metric-card" style="--theme: #a855f7;">
             <div class="mc-title">Cos Phi</div>
-            <div><span class="mc-val">{{ states(cfg_cosphi) if cfg_cosphi else '—' }}</span></div>
+            <div><span class="mc-val">{{ states(cfg_cosphi) }}</span></div>
           </div>
+          {% endif %}
+          {% if cfg_conso_hier %}
           <div class="metric-card" style="--theme: #10b981;">
             <div class="mc-title">Conso Hier</div>
             <div><span class="mc-val">{{ conso_hier | round(2) }}</span><span class="mc-unit">kWh</span></div>
           </div>
+          {% endif %}
+          {% if cfg_conso_jour %}
           <div class="metric-card" style="--theme: #ef4444;">
             <div class="mc-title">Coût Aujourd'hui</div>
             <div><span class="mc-val">{{ cout_jour_dynamique | round(2) }}</span><span class="mc-unit">€</span></div>
           </div>
+          {% endif %}
+          {% if cfg_conso_hier %}
           <div class="metric-card" style="--theme: #64748b;">
             <div class="mc-title">Coût Hier</div>
             <div><span class="mc-val">{{ cout_hier | round(2) }}</span><span class="mc-unit">€</span></div>
           </div>
+          {% endif %}
         </div>
       </div>
-
-...

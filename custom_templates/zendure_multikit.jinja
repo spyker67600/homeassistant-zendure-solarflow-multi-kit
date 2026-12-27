@@ -150,13 +150,17 @@
 {#- 7. CONSIGNE FINALE DU KIT DEMANDÉ -#}
 {%- set K = {
   'kit1': {'pv': pv_1, 'bypass': bypass_1, 'sprint': sprint_1, 'sol': part_sol_1, 'bat': part_bat_1},
-  'kit2':     {'pv': pv_2, 'bypass': bypass_2, 'sprint': sprint_2, 'sol': part_sol_2, 'bat': part_bat_2},
-  'kit3':   {'pv': pv_3, 'bypass': bypass_3, 'sprint': sprint_3, 'sol': part_sol_3, 'bat': part_bat_3}
+  'kit2': {'pv': pv_2, 'bypass': bypass_2, 'sprint': sprint_2, 'sol': part_sol_2, 'bat': part_bat_2},
+  'kit3': {'pv': pv_3, 'bypass': bypass_3, 'sprint': sprint_3, 'sol': part_sol_3, 'bat': part_bat_3}
 } -%}
 {%- set k = K[kit] -%}
 {%- set tampon_bypass = r_tampon -%}
 {%- set marge_anti_nuage = r_nuage -%}
-{%- set all_bypass = bypass_1 and bypass_2 and bypass_3 -%}
+{#- « Tous en bypass » : un kit absent (installation à 2 kits) ou muet ne compte pas -#}
+{%- set muet_1 = not is_number(states('sensor.zendure_kit1_electriclevel')) -%}
+{%- set muet_2 = not is_number(states('sensor.zendure_kit2_electriclevel')) -%}
+{%- set muet_3 = not is_number(states('sensor.zendure_kit3_electriclevel')) -%}
+{%- set all_bypass = (bypass_1 or muet_1) and (bypass_2 or muet_2) and (bypass_3 or muet_3) and (bypass_1 or bypass_2 or bypass_3) -%}
 
 {%- if all_bypass -%}
   {%- set ratio = (k.pv / pv_tot) if pv_tot > 0 else 0 -%}

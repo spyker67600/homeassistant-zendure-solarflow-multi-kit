@@ -19,6 +19,8 @@ views:
     - type: tile
       entity: sensor.zendure_compteur_reseau
     - type: tile
+      entity: binary_sensor.zendure_compteur_reseau_ok
+    - type: tile
       entity: sensor.zendure_solaire_total
     - type: tile
       entity: input_select.zendure_kit_maitre
@@ -180,6 +182,10 @@ views:
       entity: input_number.zendure_reglage_calibrage_decharge
     - type: tile
       entity: input_number.zendure_reglage_calibrage_fin
+    - type: tile
+      entity: input_number.zendure_reglage_calibrage_recharge
+    - type: tile
+      entity: input_number.zendure_reglage_compteur_fige
   - type: grid
     cards:
     - type: heading
@@ -187,6 +193,8 @@ views:
       icon: mdi:battery-sync
     - type: tile
       entity: input_boolean.zendure_calibrage_auto
+    - type: tile
+      entity: input_boolean.zendure_calibrage_enchaine
     - type: tile
       entity: input_number.zendure_intervalle_calibrage
     - type: tile
@@ -225,3 +233,20 @@ views:
     - type: tile
       entity: input_boolean.zendure_calibrage_kit3
       name: 'Kit 3 : en cours'
+  - type: grid
+    cards:
+    - type: heading
+      heading: Recharge manuelle
+      icon: mdi:battery-charging
+    - type: tile
+      entity: input_number.zendure_recharge_manuelle_cible
+      name: Cible
+    - type: tile
+      entity: input_boolean.zendure_recharge_manuelle_kit1
+      name: Kit 1
+    - type: tile
+      entity: input_boolean.zendure_recharge_manuelle_kit2
+      name: Kit 2
+    - type: tile
+      entity: input_boolean.zendure_recharge_manuelle_kit3
+      name: Kit 3

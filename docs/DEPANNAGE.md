@@ -12,6 +12,18 @@ Le fichier doit être dans `config/custom_templates/` (même niveau que `configu
 **Entités `unknown` / avertissements « unknown entity sensor.zendure_kitN_… » au démarrage**
 Les appareils ou les capteurs de cellules n'ont pas été renommés (étapes 2 et 3 de l'installation). Avec seulement 2 kits, les avertissements sur le Kit3 sont normaux.
 
+**Un kit monte à 100 % tout seul**
+Regarde son `socStatus` : `calibrating` = étalonnage automatique du boîtier Zendure, environ une fois par mois. C'est normal, il s'arrête seul. Il peut rester plus d'une heure à 99 % pendant la fin de charge.
+
+**« Compteur réseau figé » alors que le compteur marche**
+Il a gardé exactement la même valeur trop longtemps, ce qui arrive avec un Linky. Augmenter *Compteur figé après*, ou le mettre à 0.
+
+**Le Pilotage global se rallume quand je le désactive**
+C'est le chien de garde. Utiliser l'interrupteur *Pilotage actif*.
+
+**Un calibrage s'est arrêté après un redémarrage**
+C'est voulu : le kit est rendu à la régulation dans les minutes qui suivent. Relancer le calibrage.
+
 **J'exporte un peu en continu**
 Monter le *Coussin* de 5 en 5 W.
 

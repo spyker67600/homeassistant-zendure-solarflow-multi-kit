@@ -12,7 +12,7 @@
 #      gros consommateurs, téléphone pour les notifications).
 #   4. Redémarrer Home Assistant, puis activer « Zendure Pilotage actif ».
 #
-#  Fichier généré — version 2.0.0
+#  Version 2.1.0 — voir CHANGELOG.md
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -28,6 +28,12 @@ input_boolean:
   zendure_calibrage_auto:
     name: Zendure Calibrage automatique
     icon: mdi:calendar-sync
+  zendure_calibrage_enchaine:
+    name: Zendure Enchaîner après étalonnage Zendure
+    icon: mdi:link-variant
+  zendure_init_2_1_ok:
+    name: Zendure Valeurs par défaut 2.1 appliquées
+    icon: mdi:check-decagram
   zendure_init_ok:
     name: Zendure Valeurs par défaut appliquées
     icon: mdi:check-decagram
@@ -43,6 +49,9 @@ input_boolean:
   zendure_calibrage_kit1:
     name: Zendure Calibrage en cours Kit 1
     icon: mdi:battery-sync
+  zendure_recharge_manuelle_kit1:
+    name: Zendure Recharge manuelle Kit 1
+    icon: mdi:battery-charging
   zendure_jauge_suspecte_kit1:
     name: Zendure Jauge suspecte Kit 1
     icon: mdi:battery-unknown
@@ -58,6 +67,9 @@ input_boolean:
   zendure_calibrage_kit2:
     name: Zendure Calibrage en cours Kit 2
     icon: mdi:battery-sync
+  zendure_recharge_manuelle_kit2:
+    name: Zendure Recharge manuelle Kit 2
+    icon: mdi:battery-charging
   zendure_jauge_suspecte_kit2:
     name: Zendure Jauge suspecte Kit 2
     icon: mdi:battery-unknown
@@ -73,6 +85,9 @@ input_boolean:
   zendure_calibrage_kit3:
     name: Zendure Calibrage en cours Kit 3
     icon: mdi:battery-sync
+  zendure_recharge_manuelle_kit3:
+    name: Zendure Recharge manuelle Kit 3
+    icon: mdi:battery-charging
   zendure_jauge_suspecte_kit3:
     name: Zendure Jauge suspecte Kit 3
     icon: mdi:battery-unknown
@@ -172,7 +187,7 @@ input_number:
   zendure_reglage_bypass_on:
     name: Zendure réglage Bypass ON
     min: 96
-    max: 100
+    max: 99
     step: 1
     unit_of_measurement: '%'
     mode: box
@@ -203,12 +218,36 @@ input_number:
     icon: mdi:tune-variant
   zendure_reglage_calibrage_fin:
     name: Zendure réglage Calibrage fin de décharge
-    min: 5
+    min: 11
     max: 30
     step: 1
     unit_of_measurement: '%'
     mode: box
     icon: mdi:tune-variant
+  zendure_reglage_calibrage_recharge:
+    name: Zendure réglage Recharge réseau (0 = pas de recharge après calibrage)
+    min: 0
+    max: 1200
+    step: 50
+    unit_of_measurement: W
+    mode: box
+    icon: mdi:tune-variant
+  zendure_reglage_compteur_fige:
+    name: Zendure réglage Compteur figé après (0 = désactivé)
+    min: 0
+    max: 60
+    step: 1
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:tune-variant
+  zendure_recharge_manuelle_cible:
+    name: Zendure Recharge manuelle cible
+    min: 10
+    max: 100
+    step: 1
+    unit_of_measurement: '%'
+    mode: box
+    icon: mdi:battery-charging-medium
   zendure_cible_min_soc_kit1:
     name: Zendure Min SOC Kit 1
     min: 0
@@ -364,6 +403,20 @@ counter:
 # Capteurs calculés (⚠️ 2 capteurs à adapter en tête de liste)
 # -----------------------------------------------------------------------------
 template:
+- binary_sensor:
+  - name: Zendure Compteur réseau OK
+    unique_id: zendure_mk_compteur_ok
+    default_entity_id: binary_sensor.zendure_compteur_reseau_ok
+    icon: mdi:meter-electric
+    delay_on: 00:01:00
+    delay_off: 00:01:00
+    state: |
+      {#- Vrai si le compteur donne un nombre ET bouge encore. Un compteur planté
+          peut rester bloqué sur sa dernière valeur sans jamais passer « indisponible ». -#}
+      {%- set c = states.sensor.zendure_compteur_reseau -%}
+      {%- set maxi = states('input_number.zendure_reglage_compteur_fige') | float(0) * 60 -%}
+      {{ c is not none and is_number(c.state)
+         and (maxi <= 0 or (now() - c.last_reported).total_seconds() < maxi) }}
 - sensor:
   - name: Zendure Compteur réseau
     unique_id: zendure_mk_compteur_reseau
@@ -436,9 +489,16 @@ template:
     unit_of_measurement: j
     icon: mdi:calendar-clock
     state: |
-      {%- set intervalle = states('input_number.zendure_intervalle_calibrage') | int(35) -%}
-      {%- set ts = as_timestamp(states('input_datetime.zendure_dernier_calibrage_kit1'), 0) -%}
-      {{ (intervalle - ((as_timestamp(now()) - ts) / 86400) | int) if ts > 0 else 0 }}
+      {#- Enchaînement actif et date Zendure connue : jours avant l'étalonnage Zendure.
+          Sinon : intervalle réglé, compté depuis le dernier calibrage. -#}
+      {%- set z = as_datetime(states('sensor.zendure_kit1_next_calibration'), None) -%}
+      {%- if z and is_state('input_boolean.zendure_calibrage_enchaine', 'on') -%}
+        {{ [(as_local(z).date() - now().date()).days, 0] | max }}
+      {%- else -%}
+        {%- set intervalle = states('input_number.zendure_intervalle_calibrage') | int(35) -%}
+        {%- set d = as_datetime(states('input_datetime.zendure_dernier_calibrage_kit1'), None) -%}
+        {{ (intervalle - (now().date() - d.date()).days) if d else 0 }}
+      {%- endif -%}
   - name: Zendure Consigne idéale Kit 2
     unique_id: zendure_mk_consigne_kit2
     default_entity_id: sensor.zendure_consigne_ideale_kit2
@@ -468,9 +528,16 @@ template:
     unit_of_measurement: j
     icon: mdi:calendar-clock
     state: |
-      {%- set intervalle = states('input_number.zendure_intervalle_calibrage') | int(35) -%}
-      {%- set ts = as_timestamp(states('input_datetime.zendure_dernier_calibrage_kit2'), 0) -%}
-      {{ (intervalle - ((as_timestamp(now()) - ts) / 86400) | int) if ts > 0 else 0 }}
+      {#- Enchaînement actif et date Zendure connue : jours avant l'étalonnage Zendure.
+          Sinon : intervalle réglé, compté depuis le dernier calibrage. -#}
+      {%- set z = as_datetime(states('sensor.zendure_kit2_next_calibration'), None) -%}
+      {%- if z and is_state('input_boolean.zendure_calibrage_enchaine', 'on') -%}
+        {{ [(as_local(z).date() - now().date()).days, 0] | max }}
+      {%- else -%}
+        {%- set intervalle = states('input_number.zendure_intervalle_calibrage') | int(35) -%}
+        {%- set d = as_datetime(states('input_datetime.zendure_dernier_calibrage_kit2'), None) -%}
+        {{ (intervalle - (now().date() - d.date()).days) if d else 0 }}
+      {%- endif -%}
   - name: Zendure Consigne idéale Kit 3
     unique_id: zendure_mk_consigne_kit3
     default_entity_id: sensor.zendure_consigne_ideale_kit3
@@ -500,9 +567,16 @@ template:
     unit_of_measurement: j
     icon: mdi:calendar-clock
     state: |
-      {%- set intervalle = states('input_number.zendure_intervalle_calibrage') | int(35) -%}
-      {%- set ts = as_timestamp(states('input_datetime.zendure_dernier_calibrage_kit3'), 0) -%}
-      {{ (intervalle - ((as_timestamp(now()) - ts) / 86400) | int) if ts > 0 else 0 }}
+      {#- Enchaînement actif et date Zendure connue : jours avant l'étalonnage Zendure.
+          Sinon : intervalle réglé, compté depuis le dernier calibrage. -#}
+      {%- set z = as_datetime(states('sensor.zendure_kit3_next_calibration'), None) -%}
+      {%- if z and is_state('input_boolean.zendure_calibrage_enchaine', 'on') -%}
+        {{ [(as_local(z).date() - now().date()).days, 0] | max }}
+      {%- else -%}
+        {%- set intervalle = states('input_number.zendure_intervalle_calibrage') | int(35) -%}
+        {%- set d = as_datetime(states('input_datetime.zendure_dernier_calibrage_kit3'), None) -%}
+        {{ (intervalle - (now().date() - d.date()).days) if d else 0 }}
+      {%- endif -%}
 
 # -----------------------------------------------------------------------------
 # Notification (⚠️ à adapter)
@@ -992,7 +1066,7 @@ automation:
       value: '{{ cible }}'
 - id: zendure_mk_calibrage_kit1
   alias: Zendure - Calibrage LFP Kit 1
-  description: "Charge forcée jusqu'au vrai plein (cellule > 3,50 V, ou jauge 99 % + courant faible + cellule ≥ 3,45 V pendant 5 min), puis décharge lente jusqu'au seuil de fin pour recaler la jauge du BMS. Puissances et seuil : réglages « Calibrage ». Sans vrai plein en 10 h, tout est remis en place."
+  description: "Charge forcée jusqu'au vrai plein (cellule > 3,50 V, ou jauge 99 % + courant faible + cellule ≥ 3,45 V pendant 5 min), décharge lente jusqu'au seuil de fin, puis recharge réseau jusqu'au Min SOC (si le réglage Recharge n'est pas à 0). La charge est sautée si le kit est déjà au vrai plein, cas de l'enchaînement après un étalonnage Zendure. Sans vrai plein en 10 h, tout est remis en place."
   mode: single
   triggers:
   - trigger: state
@@ -1001,6 +1075,8 @@ automation:
   actions:
   - variables:
       soc_memo: "{{ states('input_number.zendure_cible_min_soc_kit1') | float(20) }}"
+      deja_plein: "{{ states('sensor.zendure_kit1_pack_maxvol') | float(0) >= 3.45 and states('sensor.zendure_kit1_electriclevel') | float(0) >= 99 }}"
+      p_recharge: "{{ states('input_number.zendure_reglage_calibrage_recharge') | int(0) }}"
   - alias: Mémoriser le Min SOC (survit à un redémarrage)
     action: input_number.set_value
     target:
@@ -1022,58 +1098,63 @@ automation:
       entity_id: number.zendure_kit1_outputlimit
     data:
       value: 0
-  - action: select.select_option
-    target:
-      entity_id: select.zendure_kit1_acmode
-    data:
-      option: Input mode
-  - action: number.set_value
-    target:
-      entity_id: number.zendure_kit1_inputlimit
-    data:
-      value: "{{ states('input_number.zendure_reglage_calibrage_charge') | int(800) }}"
-  - alias: Attente du vrai plein (tension cellule, pas la jauge)
-    wait_for_trigger:
-    - trigger: numeric_state
-      entity_id: sensor.zendure_kit1_pack_maxvol
-      above: 3.5
-    - trigger: template
-      for: 00:05:00
-      value_template: "{{ states('sensor.zendure_kit1_electriclevel') | float(0) >= 99 and states('sensor.zendure_kit1_outputpackpower') | float(0) < 30 and states('sensor.zendure_kit1_pack_maxvol') | float(0) >= 3.45 }}"
-    timeout: '10:00:00'
-    continue_on_timeout: true
-  - alias: 'Pas de vrai plein en 10 h : on remet tout en place'
+  - alias: 'Charge, sauf si le kit est déjà au vrai plein'
     if:
     - condition: template
-      value_template: '{{ wait.trigger is none }}'
+      value_template: '{{ not deja_plein }}'
     then:
-    - action: number.set_value
-      target:
-        entity_id: number.zendure_kit1_inputlimit
-      data:
-        value: 0
     - action: select.select_option
       target:
         entity_id: select.zendure_kit1_acmode
       data:
-        option: Output mode
-    - action: input_number.set_value
+        option: Input mode
+    - action: number.set_value
       target:
-        entity_id: input_number.zendure_cible_min_soc_kit1
+        entity_id: number.zendure_kit1_inputlimit
       data:
-        value: '{{ soc_memo }}'
-    - action: input_boolean.turn_off
-      target:
-        entity_id: input_boolean.zendure_calibrage_kit1
-    - action: script.turn_on
-      target:
-        entity_id: script.zendure_notifier
-      data:
-        variables:
-          titre: Calibrage Kit 1 abandonné
-          message: Vrai plein non atteint en 10 h (cellule < 3,50 V). Réglages remis en place.
-          notification_id: calibrage_kit1
-    - stop: Calibrage abandonné
+        value: "{{ states('input_number.zendure_reglage_calibrage_charge') | int(800) }}"
+    - alias: Attente du vrai plein (tension cellule, pas la jauge)
+      wait_for_trigger:
+      - trigger: numeric_state
+        entity_id: sensor.zendure_kit1_pack_maxvol
+        above: 3.5
+      - trigger: template
+        for: 00:05:00
+        value_template: "{{ states('sensor.zendure_kit1_electriclevel') | float(0) >= 99 and states('sensor.zendure_kit1_outputpackpower') | float(0) < 30 and states('sensor.zendure_kit1_pack_maxvol') | float(0) >= 3.45 }}"
+      timeout: '10:00:00'
+      continue_on_timeout: true
+    - alias: 'Pas de vrai plein en 10 h : on remet tout en place'
+      if:
+      - condition: template
+        value_template: '{{ wait.trigger is none }}'
+      then:
+      - action: number.set_value
+        target:
+          entity_id: number.zendure_kit1_inputlimit
+        data:
+          value: 0
+      - action: select.select_option
+        target:
+          entity_id: select.zendure_kit1_acmode
+        data:
+          option: Output mode
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.zendure_cible_min_soc_kit1
+        data:
+          value: '{{ soc_memo }}'
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.zendure_calibrage_kit1
+      - action: script.turn_on
+        target:
+          entity_id: script.zendure_notifier
+        data:
+          variables:
+            titre: Calibrage Kit 1 abandonné
+            message: Vrai plein non atteint en 10 h (cellule < 3,50 V). Réglages remis en place.
+            notification_id: calibrage_kit1
+      - stop: Calibrage abandonné
   - alias: 'Vrai plein atteint : la jauge est recalée, on lève le drapeau suspect'
     sequence:
     - action: input_boolean.turn_off
@@ -1102,12 +1183,70 @@ automation:
       entity_id: number.zendure_kit1_outputlimit
     data:
       value: "{{ states('input_number.zendure_reglage_calibrage_decharge') | int(250) }}"
-  - wait_for_trigger:
+  - alias: Décharge lente jusqu'au seuil de fin
+    wait_for_trigger:
     - trigger: numeric_state
       entity_id: sensor.zendure_kit1_electriclevel
       below: input_number.zendure_reglage_calibrage_fin
     timeout: '15:00:00'
     continue_on_timeout: true
+  - action: number.set_value
+    target:
+      entity_id: number.zendure_kit1_outputlimit
+    data:
+      value: 0
+  - alias: Recharge réseau jusqu'au Min SOC mémorisé (4 h au plus)
+    if:
+    - condition: template
+      value_template: "{{ p_recharge > 0 and states('sensor.zendure_kit1_electriclevel') | float(0) < soc_memo }}"
+    then:
+    - variables:
+        fin_recharge: '{{ as_timestamp(now()) + 14400 }}'
+    - alias: L'ordre est renvoyé toutes les 5 min, au cas où le filet de sécurité aurait coupé la charge
+      repeat:
+        sequence:
+        - action: select.select_option
+          continue_on_error: true
+          target:
+            entity_id: select.zendure_kit1_acmode
+          data:
+            option: Input mode
+        - action: number.set_value
+          continue_on_error: true
+          target:
+            entity_id: number.zendure_kit1_inputlimit
+          data:
+            value: '{{ p_recharge }}'
+        - delay:
+            seconds: 20
+        - wait_template: "{{ states('sensor.zendure_kit1_electriclevel') | float(0) >= soc_memo or not is_state('select.zendure_kit1_acmode', 'Input mode') }}"
+          timeout: 00:05:00
+          continue_on_timeout: true
+        until:
+        - condition: template
+          value_template: "{{ states('sensor.zendure_kit1_electriclevel') | float(0) >= soc_memo or as_timestamp(now()) >= fin_recharge }}"
+    - action: number.set_value
+      target:
+        entity_id: number.zendure_kit1_inputlimit
+      data:
+        value: 0
+    - action: select.select_option
+      target:
+        entity_id: select.zendure_kit1_acmode
+      data:
+        option: Output mode
+    - if:
+      - condition: template
+        value_template: "{{ states('sensor.zendure_kit1_electriclevel') | float(0) < soc_memo }}"
+      then:
+      - action: script.turn_on
+        target:
+          entity_id: script.zendure_notifier
+        data:
+          variables:
+            titre: 'Calibrage Kit 1 : recharge incomplète'
+            message: Min SOC ({{ soc_memo | int }} %) non atteint après 4 h de recharge. Le kit reprend quand même sa place dans la régulation.
+            notification_id: calibrage_kit1
   - action: input_number.set_value
     target:
       entity_id: input_number.zendure_cible_min_soc_kit1
@@ -1123,7 +1262,7 @@ automation:
       date: "{{ now().strftime('%Y-%m-%d') }}"
 - id: zendure_mk_calibrage_kit2
   alias: Zendure - Calibrage LFP Kit 2
-  description: "Charge forcée jusqu'au vrai plein (cellule > 3,50 V, ou jauge 99 % + courant faible + cellule ≥ 3,45 V pendant 5 min), puis décharge lente jusqu'au seuil de fin pour recaler la jauge du BMS. Puissances et seuil : réglages « Calibrage ». Sans vrai plein en 10 h, tout est remis en place."
+  description: "Charge forcée jusqu'au vrai plein (cellule > 3,50 V, ou jauge 99 % + courant faible + cellule ≥ 3,45 V pendant 5 min), décharge lente jusqu'au seuil de fin, puis recharge réseau jusqu'au Min SOC (si le réglage Recharge n'est pas à 0). La charge est sautée si le kit est déjà au vrai plein, cas de l'enchaînement après un étalonnage Zendure. Sans vrai plein en 10 h, tout est remis en place."
   mode: single
   triggers:
   - trigger: state
@@ -1132,6 +1271,8 @@ automation:
   actions:
   - variables:
       soc_memo: "{{ states('input_number.zendure_cible_min_soc_kit2') | float(20) }}"
+      deja_plein: "{{ states('sensor.zendure_kit2_pack_maxvol') | float(0) >= 3.45 and states('sensor.zendure_kit2_electriclevel') | float(0) >= 99 }}"
+      p_recharge: "{{ states('input_number.zendure_reglage_calibrage_recharge') | int(0) }}"
   - alias: Mémoriser le Min SOC (survit à un redémarrage)
     action: input_number.set_value
     target:
@@ -1153,58 +1294,63 @@ automation:
       entity_id: number.zendure_kit2_outputlimit
     data:
       value: 0
-  - action: select.select_option
-    target:
-      entity_id: select.zendure_kit2_acmode
-    data:
-      option: Input mode
-  - action: number.set_value
-    target:
-      entity_id: number.zendure_kit2_inputlimit
-    data:
-      value: "{{ states('input_number.zendure_reglage_calibrage_charge') | int(800) }}"
-  - alias: Attente du vrai plein (tension cellule, pas la jauge)
-    wait_for_trigger:
-    - trigger: numeric_state
-      entity_id: sensor.zendure_kit2_pack_maxvol
-      above: 3.5
-    - trigger: template
-      for: 00:05:00
-      value_template: "{{ states('sensor.zendure_kit2_electriclevel') | float(0) >= 99 and states('sensor.zendure_kit2_outputpackpower') | float(0) < 30 and states('sensor.zendure_kit2_pack_maxvol') | float(0) >= 3.45 }}"
-    timeout: '10:00:00'
-    continue_on_timeout: true
-  - alias: 'Pas de vrai plein en 10 h : on remet tout en place'
+  - alias: 'Charge, sauf si le kit est déjà au vrai plein'
     if:
     - condition: template
-      value_template: '{{ wait.trigger is none }}'
+      value_template: '{{ not deja_plein }}'
     then:
-    - action: number.set_value
-      target:
-        entity_id: number.zendure_kit2_inputlimit
-      data:
-        value: 0
     - action: select.select_option
       target:
         entity_id: select.zendure_kit2_acmode
       data:
-        option: Output mode
-    - action: input_number.set_value
+        option: Input mode
+    - action: number.set_value
       target:
-        entity_id: input_number.zendure_cible_min_soc_kit2
+        entity_id: number.zendure_kit2_inputlimit
       data:
-        value: '{{ soc_memo }}'
-    - action: input_boolean.turn_off
-      target:
-        entity_id: input_boolean.zendure_calibrage_kit2
-    - action: script.turn_on
-      target:
-        entity_id: script.zendure_notifier
-      data:
-        variables:
-          titre: Calibrage Kit 2 abandonné
-          message: Vrai plein non atteint en 10 h (cellule < 3,50 V). Réglages remis en place.
-          notification_id: calibrage_kit2
-    - stop: Calibrage abandonné
+        value: "{{ states('input_number.zendure_reglage_calibrage_charge') | int(800) }}"
+    - alias: Attente du vrai plein (tension cellule, pas la jauge)
+      wait_for_trigger:
+      - trigger: numeric_state
+        entity_id: sensor.zendure_kit2_pack_maxvol
+        above: 3.5
+      - trigger: template
+        for: 00:05:00
+        value_template: "{{ states('sensor.zendure_kit2_electriclevel') | float(0) >= 99 and states('sensor.zendure_kit2_outputpackpower') | float(0) < 30 and states('sensor.zendure_kit2_pack_maxvol') | float(0) >= 3.45 }}"
+      timeout: '10:00:00'
+      continue_on_timeout: true
+    - alias: 'Pas de vrai plein en 10 h : on remet tout en place'
+      if:
+      - condition: template
+        value_template: '{{ wait.trigger is none }}'
+      then:
+      - action: number.set_value
+        target:
+          entity_id: number.zendure_kit2_inputlimit
+        data:
+          value: 0
+      - action: select.select_option
+        target:
+          entity_id: select.zendure_kit2_acmode
+        data:
+          option: Output mode
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.zendure_cible_min_soc_kit2
+        data:
+          value: '{{ soc_memo }}'
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.zendure_calibrage_kit2
+      - action: script.turn_on
+        target:
+          entity_id: script.zendure_notifier
+        data:
+          variables:
+            titre: Calibrage Kit 2 abandonné
+            message: Vrai plein non atteint en 10 h (cellule < 3,50 V). Réglages remis en place.
+            notification_id: calibrage_kit2
+      - stop: Calibrage abandonné
   - alias: 'Vrai plein atteint : la jauge est recalée, on lève le drapeau suspect'
     sequence:
     - action: input_boolean.turn_off
@@ -1233,12 +1379,70 @@ automation:
       entity_id: number.zendure_kit2_outputlimit
     data:
       value: "{{ states('input_number.zendure_reglage_calibrage_decharge') | int(250) }}"
-  - wait_for_trigger:
+  - alias: Décharge lente jusqu'au seuil de fin
+    wait_for_trigger:
     - trigger: numeric_state
       entity_id: sensor.zendure_kit2_electriclevel
       below: input_number.zendure_reglage_calibrage_fin
     timeout: '15:00:00'
     continue_on_timeout: true
+  - action: number.set_value
+    target:
+      entity_id: number.zendure_kit2_outputlimit
+    data:
+      value: 0
+  - alias: Recharge réseau jusqu'au Min SOC mémorisé (4 h au plus)
+    if:
+    - condition: template
+      value_template: "{{ p_recharge > 0 and states('sensor.zendure_kit2_electriclevel') | float(0) < soc_memo }}"
+    then:
+    - variables:
+        fin_recharge: '{{ as_timestamp(now()) + 14400 }}'
+    - alias: L'ordre est renvoyé toutes les 5 min, au cas où le filet de sécurité aurait coupé la charge
+      repeat:
+        sequence:
+        - action: select.select_option
+          continue_on_error: true
+          target:
+            entity_id: select.zendure_kit2_acmode
+          data:
+            option: Input mode
+        - action: number.set_value
+          continue_on_error: true
+          target:
+            entity_id: number.zendure_kit2_inputlimit
+          data:
+            value: '{{ p_recharge }}'
+        - delay:
+            seconds: 20
+        - wait_template: "{{ states('sensor.zendure_kit2_electriclevel') | float(0) >= soc_memo or not is_state('select.zendure_kit2_acmode', 'Input mode') }}"
+          timeout: 00:05:00
+          continue_on_timeout: true
+        until:
+        - condition: template
+          value_template: "{{ states('sensor.zendure_kit2_electriclevel') | float(0) >= soc_memo or as_timestamp(now()) >= fin_recharge }}"
+    - action: number.set_value
+      target:
+        entity_id: number.zendure_kit2_inputlimit
+      data:
+        value: 0
+    - action: select.select_option
+      target:
+        entity_id: select.zendure_kit2_acmode
+      data:
+        option: Output mode
+    - if:
+      - condition: template
+        value_template: "{{ states('sensor.zendure_kit2_electriclevel') | float(0) < soc_memo }}"
+      then:
+      - action: script.turn_on
+        target:
+          entity_id: script.zendure_notifier
+        data:
+          variables:
+            titre: 'Calibrage Kit 2 : recharge incomplète'
+            message: Min SOC ({{ soc_memo | int }} %) non atteint après 4 h de recharge. Le kit reprend quand même sa place dans la régulation.
+            notification_id: calibrage_kit2
   - action: input_number.set_value
     target:
       entity_id: input_number.zendure_cible_min_soc_kit2
@@ -1254,7 +1458,7 @@ automation:
       date: "{{ now().strftime('%Y-%m-%d') }}"
 - id: zendure_mk_calibrage_kit3
   alias: Zendure - Calibrage LFP Kit 3
-  description: "Charge forcée jusqu'au vrai plein (cellule > 3,50 V, ou jauge 99 % + courant faible + cellule ≥ 3,45 V pendant 5 min), puis décharge lente jusqu'au seuil de fin pour recaler la jauge du BMS. Puissances et seuil : réglages « Calibrage ». Sans vrai plein en 10 h, tout est remis en place."
+  description: "Charge forcée jusqu'au vrai plein (cellule > 3,50 V, ou jauge 99 % + courant faible + cellule ≥ 3,45 V pendant 5 min), décharge lente jusqu'au seuil de fin, puis recharge réseau jusqu'au Min SOC (si le réglage Recharge n'est pas à 0). La charge est sautée si le kit est déjà au vrai plein, cas de l'enchaînement après un étalonnage Zendure. Sans vrai plein en 10 h, tout est remis en place."
   mode: single
   triggers:
   - trigger: state
@@ -1263,6 +1467,8 @@ automation:
   actions:
   - variables:
       soc_memo: "{{ states('input_number.zendure_cible_min_soc_kit3') | float(20) }}"
+      deja_plein: "{{ states('sensor.zendure_kit3_pack_maxvol') | float(0) >= 3.45 and states('sensor.zendure_kit3_electriclevel') | float(0) >= 99 }}"
+      p_recharge: "{{ states('input_number.zendure_reglage_calibrage_recharge') | int(0) }}"
   - alias: Mémoriser le Min SOC (survit à un redémarrage)
     action: input_number.set_value
     target:
@@ -1284,58 +1490,63 @@ automation:
       entity_id: number.zendure_kit3_outputlimit
     data:
       value: 0
-  - action: select.select_option
-    target:
-      entity_id: select.zendure_kit3_acmode
-    data:
-      option: Input mode
-  - action: number.set_value
-    target:
-      entity_id: number.zendure_kit3_inputlimit
-    data:
-      value: "{{ states('input_number.zendure_reglage_calibrage_charge') | int(800) }}"
-  - alias: Attente du vrai plein (tension cellule, pas la jauge)
-    wait_for_trigger:
-    - trigger: numeric_state
-      entity_id: sensor.zendure_kit3_pack_maxvol
-      above: 3.5
-    - trigger: template
-      for: 00:05:00
-      value_template: "{{ states('sensor.zendure_kit3_electriclevel') | float(0) >= 99 and states('sensor.zendure_kit3_outputpackpower') | float(0) < 30 and states('sensor.zendure_kit3_pack_maxvol') | float(0) >= 3.45 }}"
-    timeout: '10:00:00'
-    continue_on_timeout: true
-  - alias: 'Pas de vrai plein en 10 h : on remet tout en place'
+  - alias: 'Charge, sauf si le kit est déjà au vrai plein'
     if:
     - condition: template
-      value_template: '{{ wait.trigger is none }}'
+      value_template: '{{ not deja_plein }}'
     then:
-    - action: number.set_value
-      target:
-        entity_id: number.zendure_kit3_inputlimit
-      data:
-        value: 0
     - action: select.select_option
       target:
         entity_id: select.zendure_kit3_acmode
       data:
-        option: Output mode
-    - action: input_number.set_value
+        option: Input mode
+    - action: number.set_value
       target:
-        entity_id: input_number.zendure_cible_min_soc_kit3
+        entity_id: number.zendure_kit3_inputlimit
       data:
-        value: '{{ soc_memo }}'
-    - action: input_boolean.turn_off
-      target:
-        entity_id: input_boolean.zendure_calibrage_kit3
-    - action: script.turn_on
-      target:
-        entity_id: script.zendure_notifier
-      data:
-        variables:
-          titre: Calibrage Kit 3 abandonné
-          message: Vrai plein non atteint en 10 h (cellule < 3,50 V). Réglages remis en place.
-          notification_id: calibrage_kit3
-    - stop: Calibrage abandonné
+        value: "{{ states('input_number.zendure_reglage_calibrage_charge') | int(800) }}"
+    - alias: Attente du vrai plein (tension cellule, pas la jauge)
+      wait_for_trigger:
+      - trigger: numeric_state
+        entity_id: sensor.zendure_kit3_pack_maxvol
+        above: 3.5
+      - trigger: template
+        for: 00:05:00
+        value_template: "{{ states('sensor.zendure_kit3_electriclevel') | float(0) >= 99 and states('sensor.zendure_kit3_outputpackpower') | float(0) < 30 and states('sensor.zendure_kit3_pack_maxvol') | float(0) >= 3.45 }}"
+      timeout: '10:00:00'
+      continue_on_timeout: true
+    - alias: 'Pas de vrai plein en 10 h : on remet tout en place'
+      if:
+      - condition: template
+        value_template: '{{ wait.trigger is none }}'
+      then:
+      - action: number.set_value
+        target:
+          entity_id: number.zendure_kit3_inputlimit
+        data:
+          value: 0
+      - action: select.select_option
+        target:
+          entity_id: select.zendure_kit3_acmode
+        data:
+          option: Output mode
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.zendure_cible_min_soc_kit3
+        data:
+          value: '{{ soc_memo }}'
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.zendure_calibrage_kit3
+      - action: script.turn_on
+        target:
+          entity_id: script.zendure_notifier
+        data:
+          variables:
+            titre: Calibrage Kit 3 abandonné
+            message: Vrai plein non atteint en 10 h (cellule < 3,50 V). Réglages remis en place.
+            notification_id: calibrage_kit3
+      - stop: Calibrage abandonné
   - alias: 'Vrai plein atteint : la jauge est recalée, on lève le drapeau suspect'
     sequence:
     - action: input_boolean.turn_off
@@ -1364,12 +1575,70 @@ automation:
       entity_id: number.zendure_kit3_outputlimit
     data:
       value: "{{ states('input_number.zendure_reglage_calibrage_decharge') | int(250) }}"
-  - wait_for_trigger:
+  - alias: Décharge lente jusqu'au seuil de fin
+    wait_for_trigger:
     - trigger: numeric_state
       entity_id: sensor.zendure_kit3_electriclevel
       below: input_number.zendure_reglage_calibrage_fin
     timeout: '15:00:00'
     continue_on_timeout: true
+  - action: number.set_value
+    target:
+      entity_id: number.zendure_kit3_outputlimit
+    data:
+      value: 0
+  - alias: Recharge réseau jusqu'au Min SOC mémorisé (4 h au plus)
+    if:
+    - condition: template
+      value_template: "{{ p_recharge > 0 and states('sensor.zendure_kit3_electriclevel') | float(0) < soc_memo }}"
+    then:
+    - variables:
+        fin_recharge: '{{ as_timestamp(now()) + 14400 }}'
+    - alias: L'ordre est renvoyé toutes les 5 min, au cas où le filet de sécurité aurait coupé la charge
+      repeat:
+        sequence:
+        - action: select.select_option
+          continue_on_error: true
+          target:
+            entity_id: select.zendure_kit3_acmode
+          data:
+            option: Input mode
+        - action: number.set_value
+          continue_on_error: true
+          target:
+            entity_id: number.zendure_kit3_inputlimit
+          data:
+            value: '{{ p_recharge }}'
+        - delay:
+            seconds: 20
+        - wait_template: "{{ states('sensor.zendure_kit3_electriclevel') | float(0) >= soc_memo or not is_state('select.zendure_kit3_acmode', 'Input mode') }}"
+          timeout: 00:05:00
+          continue_on_timeout: true
+        until:
+        - condition: template
+          value_template: "{{ states('sensor.zendure_kit3_electriclevel') | float(0) >= soc_memo or as_timestamp(now()) >= fin_recharge }}"
+    - action: number.set_value
+      target:
+        entity_id: number.zendure_kit3_inputlimit
+      data:
+        value: 0
+    - action: select.select_option
+      target:
+        entity_id: select.zendure_kit3_acmode
+      data:
+        option: Output mode
+    - if:
+      - condition: template
+        value_template: "{{ states('sensor.zendure_kit3_electriclevel') | float(0) < soc_memo }}"
+      then:
+      - action: script.turn_on
+        target:
+          entity_id: script.zendure_notifier
+        data:
+          variables:
+            titre: 'Calibrage Kit 3 : recharge incomplète'
+            message: Min SOC ({{ soc_memo | int }} %) non atteint après 4 h de recharge. Le kit reprend quand même sa place dans la régulation.
+            notification_id: calibrage_kit3
   - action: input_number.set_value
     target:
       entity_id: input_number.zendure_cible_min_soc_kit3
@@ -1385,7 +1654,7 @@ automation:
       date: "{{ now().strftime('%Y-%m-%d') }}"
 - id: zendure_mk_calibrage_depart
   alias: Zendure - Départ nocturne du calibrage
-  description: "À l'heure calculée (sensor.zendure_heure_calibrage_kitN), lance le calibrage d'un kit armé."
+  description: "À l'heure calculée (sensor.zendure_heure_calibrage_kitN), lance le calibrage d'un kit armé. Pas pendant un étalonnage Zendure ni une charge d'urgence."
   mode: queued
   triggers:
   - trigger: template
@@ -1399,7 +1668,7 @@ automation:
     value_template: "{{ now().strftime('%H:%M') == states('sensor.zendure_heure_calibrage_kit3') }}"
   actions:
   - condition: template
-    value_template: "{{ is_state('input_boolean.zendure_armement_calibrage_' ~ trigger.id, 'on') and is_number(states('sensor.zendure_' ~ trigger.id ~ '_electriclevel')) }}"
+    value_template: "{{ is_state('input_boolean.zendure_armement_calibrage_' ~ trigger.id, 'on') and is_number(states('sensor.zendure_' ~ trigger.id ~ '_electriclevel')) and is_state('input_boolean.zendure_charge_urgence_' ~ trigger.id, 'off') and not is_state('sensor.zendure_' ~ trigger.id ~ '_socstatus', 'calibrating') }}"
   - action: input_boolean.turn_off
     target:
       entity_id: input_boolean.zendure_armement_calibrage_{{ trigger.id }}
@@ -1408,7 +1677,7 @@ automation:
       entity_id: input_boolean.zendure_calibrage_{{ trigger.id }}
 - id: zendure_mk_calibrage_armement_auto
   alias: Zendure - Armement automatique du calibrage
-  description: "Si « Calibrage automatique » est activé, arme le calibrage d'un kit quand son décompte arrive à 0."
+  description: "Si « Calibrage automatique » est activé, arme le calibrage d'un kit quand son décompte arrive à 0. N'arme pas un kit dont le calibrage s'enchaînera après l'étalonnage Zendure (pas de doublon)."
   mode: queued
   triggers:
   - trigger: numeric_state
@@ -1439,49 +1708,289 @@ automation:
       sequence:
       - if:
         - condition: template
-          value_template: "{{ is_number(states('sensor.zendure_' ~ repeat.item ~ '_electriclevel')) and states('sensor.zendure_decompte_calibrage_' ~ repeat.item) | int(99) <= 0 and is_state('input_boolean.zendure_armement_calibrage_' ~ repeat.item, 'off') and is_state('input_boolean.zendure_calibrage_' ~ repeat.item, 'off') }}"
+          value_template: "{{ is_number(states('sensor.zendure_' ~ repeat.item ~ '_electriclevel')) and states('sensor.zendure_decompte_calibrage_' ~ repeat.item) | int(99) <= 0 and is_state('input_boolean.zendure_armement_calibrage_' ~ repeat.item, 'off') and is_state('input_boolean.zendure_calibrage_' ~ repeat.item, 'off') and not (is_state('input_boolean.zendure_calibrage_enchaine', 'on') and as_datetime(states('sensor.zendure_' ~ repeat.item ~ '_next_calibration'), None) is not none) }}"
         then:
         - action: input_boolean.turn_on
           target:
             entity_id: input_boolean.zendure_armement_calibrage_{{ repeat.item }}
-- id: zendure_mk_calibrage_fin_filet
-  alias: Zendure - Fin de calibrage (filet après redémarrage)
-  description: 'Si HA a redémarré pendant un calibrage, termine proprement quand la jauge passe sous le seuil de fin : remet le Min SOC mémorisé.'
-  mode: queued
+- id: zendure_mk_calibrage_enchaine
+  alias: Zendure - Enchaînement après étalonnage Zendure
+  description: "Le boîtier s'étalonne tout seul environ une fois par mois et finit batterie pleine. Si « Enchaîner après étalonnage Zendure » est activé, le calibrage complet part aussitôt : la charge est déjà faite, il ne reste que la décharge. Un seul cycle au lieu de deux."
+  mode: parallel
+  max: 3
   triggers:
-  - trigger: numeric_state
-    entity_id: sensor.zendure_kit1_electriclevel
-    below: input_number.zendure_reglage_calibrage_fin
+  - trigger: state
+    entity_id: sensor.zendure_kit1_socstatus
+    from: calibrating
+    to: idle
     id: kit1
-  - trigger: numeric_state
-    entity_id: sensor.zendure_kit2_electriclevel
-    below: input_number.zendure_reglage_calibrage_fin
+  - trigger: state
+    entity_id: sensor.zendure_kit2_socstatus
+    from: calibrating
+    to: idle
     id: kit2
-  - trigger: numeric_state
-    entity_id: sensor.zendure_kit3_electriclevel
-    below: input_number.zendure_reglage_calibrage_fin
+  - trigger: state
+    entity_id: sensor.zendure_kit3_socstatus
+    from: calibrating
+    to: idle
     id: kit3
-  actions:
+  conditions:
+  - condition: state
+    entity_id: input_boolean.zendure_calibrage_enchaine
+    state: 'on'
   - condition: template
-    value_template: "{{ is_state('input_boolean.zendure_calibrage_' ~ trigger.id, 'on') }}"
-  - action: input_number.set_value
-    target:
-      entity_id: input_number.zendure_cible_min_soc_{{ trigger.id }}
-    data:
-      value: "{{ states('input_number.zendure_memoire_min_soc_calibrage_' ~ trigger.id) | float(20) }}"
+    value_template: "{{ is_state('input_boolean.zendure_calibrage_' ~ trigger.id, 'off') and is_state('input_boolean.zendure_charge_urgence_' ~ trigger.id, 'off') }}"
+  actions:
+  - variables:
+      kit: '{{ trigger.id }}'
+      cellule: "{{ states('sensor.zendure_' ~ trigger.id ~ '_pack_maxvol') | float(0) }}"
+      jauge: "{{ states('sensor.zendure_' ~ trigger.id ~ '_electriclevel') | float(0) }}"
   - action: input_boolean.turn_off
     target:
-      entity_id: input_boolean.zendure_calibrage_{{ trigger.id }}
-  - action: number.set_value
+      entity_id: input_boolean.zendure_armement_calibrage_{{ kit }}
+  - action: input_boolean.turn_on
     target:
-      entity_id: number.zendure_{{ trigger.id }}_outputlimit
+      entity_id: input_boolean.zendure_calibrage_{{ kit }}
+  - action: script.turn_on
+    target:
+      entity_id: script.zendure_notifier
+    data:
+      variables:
+        titre: Calibrage {{ kit }} enchaîné
+        message: "Fin de l'étalonnage Zendure : cellule max {{ '%.2f' | format(cellule) }} V, jauge {{ jauge | int }} %. {{ 'Vrai plein confirmé, la décharge commence.' if cellule >= 3.45 and jauge >= 99 else 'Vrai plein non confirmé : le calibrage refait sa charge avant de décharger.' }}"
+        notification_id: calibrage_{{ kit }}
+- id: zendure_mk_recharge_manuelle
+  alias: Zendure - Recharge manuelle
+  description: "Recharge un kit sur le réseau jusqu'à « Recharge manuelle cible », à la puissance du réglage Recharge (400 W s'il est à 0). Le kit sort de la régulation pendant ce temps. Couper l'interrupteur arrête la recharge ; arrêt automatique après 4 h."
+  mode: parallel
+  max: 3
+  triggers:
+  - trigger: state
+    entity_id: input_boolean.zendure_recharge_manuelle_kit1
+    to: 'on'
+    id: kit1
+  - trigger: state
+    entity_id: input_boolean.zendure_recharge_manuelle_kit2
+    to: 'on'
+    id: kit2
+  - trigger: state
+    entity_id: input_boolean.zendure_recharge_manuelle_kit3
+    to: 'on'
+    id: kit3
+  actions:
+  - variables:
+      kit: '{{ trigger.id }}'
+      bouton: input_boolean.zendure_recharge_manuelle_{{ trigger.id }}
+      jauge: sensor.zendure_{{ trigger.id }}_electriclevel
+      cible: "{{ states('input_number.zendure_recharge_manuelle_cible') | float(50) }}"
+      puissance: "{{ states('input_number.zendure_reglage_calibrage_recharge') | int(0) or 400 }}"
+  - variables:
+      refus: |
+        {% if not is_number(states(jauge)) %}Le kit ne répond pas.
+        {% elif is_state('input_boolean.zendure_calibrage_' ~ kit, 'on') %}Un calibrage est en cours sur ce kit.
+        {% elif is_state('sensor.zendure_' ~ kit ~ '_socstatus', 'calibrating') %}Le boîtier est en train de s'étalonner.
+        {% elif is_state('input_boolean.zendure_charge_urgence_' ~ kit, 'on') %}Le filet de sécurité recharge déjà ce kit.
+        {% elif states(jauge) | float(0) >= cible %}Le kit est déjà à {{ states(jauge) }} % (cible {{ cible | int }} %).
+        {% endif %}
+  - if:
+    - condition: template
+      value_template: "{{ refus | trim != '' }}"
+    then:
+    - action: input_boolean.turn_off
+      target:
+        entity_id: '{{ bouton }}'
+    - action: script.turn_on
+      target:
+        entity_id: script.zendure_notifier
+      data:
+        variables:
+          titre: Recharge manuelle {{ kit }} non lancée
+          message: '{{ refus | trim }}'
+          notification_id: recharge_{{ kit }}
+    - stop: Recharge non lancée
+  - alias: Sortir le kit de la régulation
+    action: input_boolean.turn_on
+    target:
+      entity_id: input_boolean.zendure_charge_urgence_{{ kit }}
+  - action: number.set_value
+    continue_on_error: true
+    target:
+      entity_id: number.zendure_{{ kit }}_outputlimit
     data:
       value: 0
-  - action: input_datetime.set_datetime
+  - action: select.select_option
+    continue_on_error: true
     target:
-      entity_id: input_datetime.zendure_dernier_calibrage_{{ trigger.id }}
+      entity_id: select.zendure_{{ kit }}_acmode
     data:
-      date: "{{ now().strftime('%Y-%m-%d') }}"
+      option: Input mode
+  - action: number.set_value
+    continue_on_error: true
+    target:
+      entity_id: number.zendure_{{ kit }}_inputlimit
+    data:
+      value: '{{ puissance }}'
+  - alias: Attendre la cible ou l'arrêt à la main
+    wait_template: "{{ states(jauge) | float(0) >= cible or is_state(bouton, 'off') }}"
+    timeout: 04:00:00
+    continue_on_timeout: true
+  - variables:
+      atteinte: '{{ wait.completed }}'
+  - alias: Rendre le kit à la régulation
+    action: number.set_value
+    continue_on_error: true
+    target:
+      entity_id: number.zendure_{{ kit }}_inputlimit
+    data:
+      value: 0
+  - action: select.select_option
+    continue_on_error: true
+    target:
+      entity_id: select.zendure_{{ kit }}_acmode
+    data:
+      option: Output mode
+  - action: input_boolean.turn_off
+    target:
+      entity_id:
+      - input_boolean.zendure_charge_urgence_{{ kit }}
+      - '{{ bouton }}'
+  - if:
+    - condition: template
+      value_template: '{{ not atteinte }}'
+    then:
+    - action: script.turn_on
+      target:
+        entity_id: script.zendure_notifier
+      data:
+        variables:
+          titre: Recharge manuelle {{ kit }} arrêtée après 4 h
+          message: 'Cible {{ cible | int }} % non atteinte (kit à {{ states(jauge) }} %). Vérifier le kit : froid, WiFi, entrée réseau.'
+          notification_id: recharge_{{ kit }}
+- id: zendure_mk_remise_en_ordre
+  alias: Zendure - Remise en ordre
+  description: "Un redémarrage de HA arrête les calibrages et recharges en cours, mais le boîtier garde son dernier ordre. Cette automatisation repère un kit resté verrouillé alors que plus rien ne le pilote, coupe la charge, remet le Min SOC et le rend à la régulation. Vérifie 3 min après le démarrage, puis toutes les heures."
+  mode: single
+  max_exceeded: silent
+  triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: event
+    event_type: automation_reloaded
+  - trigger: time_pattern
+    minutes: 17
+  actions:
+  - delay:
+      minutes: 3
+  - repeat:
+      for_each:
+      - kit1
+      - kit2
+      - kit3
+      sequence:
+      - variables:
+          kit: '{{ repeat.item }}'
+          calibrage: "{{ is_state('input_boolean.zendure_calibrage_' ~ repeat.item, 'on') and state_attr('automation.zendure_calibrage_lfp_kit_' ~ repeat.item[-1], 'current') | int(-1) == 0 }}"
+          recharge: "{{ (is_state('input_boolean.zendure_charge_urgence_' ~ repeat.item, 'on') or is_state('input_boolean.zendure_recharge_manuelle_' ~ repeat.item, 'on')) and state_attr('automation.zendure_recharge_manuelle', 'current') | int(-1) == 0 and state_attr('automation.zendure_filet_de_securite_sous_6', 'current') | int(-1) == 0 }}"
+      - if:
+        - condition: template
+          value_template: "{{ (calibrage or recharge) and is_number(states('sensor.zendure_' ~ kit ~ '_electriclevel')) }}"
+        then:
+        - action: number.set_value
+          continue_on_error: true
+          target:
+            entity_id: number.zendure_{{ kit }}_inputlimit
+          data:
+            value: 0
+        - action: select.select_option
+          continue_on_error: true
+          target:
+            entity_id: select.zendure_{{ kit }}_acmode
+          data:
+            option: Output mode
+        - action: number.set_value
+          continue_on_error: true
+          target:
+            entity_id: number.zendure_{{ kit }}_outputlimit
+          data:
+            value: 0
+        - if:
+          - condition: template
+            value_template: '{{ calibrage }}'
+          then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.zendure_cible_min_soc_{{ kit }}
+            data:
+              value: "{{ states('input_number.zendure_memoire_min_soc_calibrage_' ~ kit) | float(20) }}"
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.zendure_calibrage_{{ kit }}
+        - if:
+          - condition: template
+            value_template: '{{ recharge }}'
+          then:
+          - action: input_boolean.turn_off
+            target:
+              entity_id:
+              - input_boolean.zendure_charge_urgence_{{ kit }}
+              - input_boolean.zendure_recharge_manuelle_{{ kit }}
+        - action: script.turn_on
+          target:
+            entity_id: script.zendure_notifier
+          data:
+            variables:
+              titre: "{{ 'Calibrage' if calibrage else 'Recharge' }} {{ kit }} interrompu{{ '' if calibrage else 'e' }}"
+              message: Home Assistant a redémarré ou rechargé ses automatisations en cours de route. Le kit est rendu à la régulation. À relancer si besoin.
+              notification_id: "{{ 'calibrage' if calibrage else 'recharge' }}_{{ kit }}"
+- id: zendure_mk_alerte_redemarrage
+  alias: Zendure - Alerte « ne pas redémarrer »
+  description: "Affiche une notification dans HA tant qu'un étalonnage, un calibrage ou une recharge manuelle tourne : un redémarrage l'interromprait. Revient si on la ferme (30 min, ou dès qu'une mise à jour est proposée). HA ne permet pas de bloquer réellement un redémarrage."
+  mode: queued
+  max: 10
+  triggers:
+  - trigger: state
+    entity_id:
+    - sensor.zendure_kit1_socstatus
+    - sensor.zendure_kit2_socstatus
+    - sensor.zendure_kit3_socstatus
+    - input_boolean.zendure_calibrage_kit1
+    - input_boolean.zendure_calibrage_kit2
+    - input_boolean.zendure_calibrage_kit3
+    - input_boolean.zendure_recharge_manuelle_kit1
+    - input_boolean.zendure_recharge_manuelle_kit2
+    - input_boolean.zendure_recharge_manuelle_kit3
+    to:
+  - trigger: state
+    entity_id:
+    - update.home_assistant_core_update
+    - update.home_assistant_operating_system_update
+    - update.home_assistant_supervisor_update
+    to: 'on'
+  - trigger: time_pattern
+    minutes: /30
+  actions:
+  - variables:
+      en_cours: |
+        {% set ns = namespace(l=[]) %}
+        {%- for k in ['kit1', 'kit2', 'kit3'] %}
+          {%- if is_state('sensor.zendure_' ~ k ~ '_socstatus', 'calibrating') %}{% set ns.l = ns.l + [k ~ ' : étalonnage Zendure'] %}{% endif %}
+          {%- if is_state('input_boolean.zendure_calibrage_' ~ k, 'on') %}{% set ns.l = ns.l + [k ~ ' : calibrage'] %}{% endif %}
+          {%- if is_state('input_boolean.zendure_recharge_manuelle_' ~ k, 'on') %}{% set ns.l = ns.l + [k ~ ' : recharge manuelle'] %}{% endif %}
+        {%- endfor %}
+        {{- ns.l | join(', ') }}
+  - if:
+    - condition: template
+      value_template: "{{ en_cours | trim != '' }}"
+    then:
+    - action: persistent_notification.create
+      data:
+        title: ⛔ Ne pas redémarrer Home Assistant
+        message: "En cours : {{ en_cours | trim }}. Reporter les redémarrages et les mises à jour, ils interrompraient le cycle."
+        notification_id: zendure_ne_pas_redemarrer
+    else:
+    - action: persistent_notification.dismiss
+      data:
+        notification_id: zendure_ne_pas_redemarrer
 - id: zendure_mk_plausibilite_jauges
   alias: Zendure - Contrôle de plausibilité des jauges
   description: "Signale une jauge BMS suspecte : saut de 10 points ou plus sans charge (sauf vers 99-100 % ou 0-5 % : c'est le BMS qui se recale), ou jauge contredite par la tension des cellules au repos (≥ 95 % avec cellule max < 3,34 V, ou ≤ 15 % avec cellule min ≥ 3,28 V pendant 15 min). Un kit suspect est exclu du partage batterie. Se lève tout seul au prochain vrai plein ou vrai vide."
@@ -1545,6 +2054,10 @@ automation:
     entity_id: sensor.zendure_kit3_pack_minvol
     below: 3
     id: rbas_kit3
+  conditions:
+  - alias: Ignorer l'apparition ou la disparition d'un kit (démarrage)
+    condition: template
+    value_template: "{{ not trigger.id.startswith('saut_') or (trigger.from_state is not none and trigger.to_state is not none) }}"
   actions:
   - variables:
       kit: "{{ trigger.id.split('_')[1] }}"
@@ -1648,6 +2161,9 @@ automation:
     from:
     - unavailable
     - unknown
+    not_to:
+    - unavailable
+    - unknown
     id: retour
   actions:
   - variables:
@@ -1674,19 +2190,16 @@ automation:
           notification_id: kit_muet_{{ kit }}
 - id: zendure_mk_chien_de_garde_compteur
   alias: Zendure - Chien de garde compteur réseau
-  description: 'Compteur réseau indisponible 1 min : Pilotage coupé, kits bridés à 50 W. Relance automatique au retour.'
-  mode: restart
+  description: "Compteur réseau indisponible ou figé (binary_sensor.zendure_compteur_reseau_ok) : Pilotage coupé, kits bridés à 50 W, recharge réseau arrêtée. Un kit en calibrage, en étalonnage ou en recharge n'est pas touché. Relance automatique au retour."
+  mode: queued
   triggers:
   - trigger: state
-    entity_id: sensor.zendure_compteur_reseau
-    to:
-    - unavailable
-    - unknown
-    for: 00:01:00
+    entity_id: binary_sensor.zendure_compteur_reseau_ok
+    to: 'off'
     id: perte
-  - trigger: template
-    value_template: "{{ is_number(states('sensor.zendure_compteur_reseau')) }}"
-    for: 00:01:00
+  - trigger: state
+    entity_id: binary_sensor.zendure_compteur_reseau_ok
+    to: 'on'
     id: retour
   actions:
   - choose:
@@ -1699,33 +2212,174 @@ automation:
           entity_id: automation.zendure_pilotage_global
         data:
           stop_actions: true
-      - action: number.set_value
-        continue_on_error: true
-        target:
-          entity_id:
-          - number.zendure_kit1_outputlimit
-          - number.zendure_kit2_outputlimit
-          - number.zendure_kit3_outputlimit
-        data:
-          value: 50
+      - condition: state
+        entity_id: input_boolean.zendure_pilotage_actif
+        state: 'on'
+      - repeat:
+          for_each:
+          - kit1
+          - kit2
+          - kit3
+          sequence:
+          - if:
+            - condition: template
+              value_template: "{{ is_number(states('number.zendure_' ~ repeat.item ~ '_outputlimit')) and is_state('input_boolean.zendure_calibrage_' ~ repeat.item, 'off') and is_state('input_boolean.zendure_charge_urgence_' ~ repeat.item, 'off') and not is_state('sensor.zendure_' ~ repeat.item ~ '_socstatus', 'calibrating') }}"
+            then:
+            - if:
+              - condition: template
+                value_template: "{{ states('number.zendure_' ~ repeat.item ~ '_inputlimit') | float(0) > 0 }}"
+              then:
+              - action: number.set_value
+                continue_on_error: true
+                target:
+                  entity_id: number.zendure_{{ repeat.item }}_inputlimit
+                data:
+                  value: 0
+            - action: number.set_value
+              continue_on_error: true
+              target:
+                entity_id: number.zendure_{{ repeat.item }}_outputlimit
+              data:
+                value: 50
       - action: script.turn_on
         target:
           entity_id: script.zendure_notifier
         data:
           variables:
             titre: ⚠️ Sécurité Zendure
-            message: Compteur réseau perdu. Pilotage coupé, kits bridés à 50 W.
+            message: "Compteur réseau {{ 'figé sur ' ~ states('sensor.zendure_compteur_reseau') ~ ' W' if is_number(states('sensor.zendure_compteur_reseau')) else 'perdu' }}. Pilotage coupé, kits bridés à 50 W."
             notification_id: zendure_compteur
     - conditions:
       - condition: trigger
         id: retour
       sequence:
+      - condition: state
+        entity_id: automation.zendure_pilotage_global
+        state: 'off'
       - action: automation.turn_on
         target:
           entity_id: automation.zendure_pilotage_global
-      - action: persistent_notification.dismiss
+      - action: script.turn_on
+        target:
+          entity_id: script.zendure_notifier
         data:
-          notification_id: zendure_compteur
+          variables:
+            titre: ✅ Compteur réseau de retour
+            message: Les mesures arrivent de nouveau, le pilotage est réactivé.
+            notification_id: zendure_compteur
+- id: zendure_mk_chien_de_garde_pilotage
+  alias: Zendure - Chien de garde pilotage
+  description: "Toutes les 5 min : 1) relance le Pilotage global s'il n'a pas tourné depuis 10 min ; 2) si un kit garde une consigne figée depuis 10 min alors qu'il est à son Min SOC, renvoie 0 W puis réveille le kit. Une intervention au plus toutes les 15 min, avec le diagnostic en notification. Pour arrêter la régulation, utiliser l'interrupteur Pilotage actif, pas l'automatisation : elle serait relancée."
+  mode: single
+  max_exceeded: silent
+  triggers:
+  - trigger: time_pattern
+    minutes: /5
+    seconds: 40
+  variables:
+    age: "{% set t = state_attr('automation.zendure_pilotage_global', 'last_triggered') %}{{ ((now() - t).total_seconds() if t else 99999) | round(0) }}"
+    etat: "{{ states('automation.zendure_pilotage_global') }}"
+    en_cours: "{{ state_attr('automation.zendure_pilotage_global', 'current') | int(0) }}"
+    arrete: "{{ etat in ['on', 'off'] and age > 600 }}"
+    bloques: "{% set ns = namespace(l=[]) %}{% for k in ['kit1', 'kit2', 'kit3'] %}{% set o = states['number.zendure_' ~ k ~ '_outputlimit'] %}{% set soc = states('sensor.zendure_' ~ k ~ '_electriclevel') %}{% if o and is_number(o.state) and is_number(soc) and o.state | float > 0 and (now() - o.last_changed).total_seconds() > 600 and soc | float <= states('input_number.zendure_cible_min_soc_' ~ k) | float(10) + 1 and is_state('input_boolean.zendure_calibrage_' ~ k, 'off') and is_state('input_boolean.zendure_charge_urgence_' ~ k, 'off') and not is_state('sensor.zendure_' ~ k ~ '_socstatus', 'calibrating') %}{% set ns.l = ns.l + [k] %}{% endif %}{% endfor %}{{ ns.l }}"
+  conditions:
+  - condition: state
+    entity_id: input_boolean.zendure_pilotage_actif
+    state: 'on'
+    for: 00:10:00
+  - condition: state
+    entity_id: binary_sensor.zendure_compteur_reseau_ok
+    state: 'on'
+  - condition: template
+    value_template: '{{ this.attributes.last_triggered is none or (now() - this.attributes.last_triggered).total_seconds() > 840 }}'
+  - condition: template
+    value_template: '{{ arrete or bloques | length > 0 }}'
+  actions:
+  - if:
+    - condition: template
+      value_template: '{{ arrete }}'
+    then:
+    - action: automation.turn_off
+      target:
+        entity_id: automation.zendure_pilotage_global
+      data:
+        stop_actions: true
+    - delay:
+        seconds: 2
+    - alias: Ne pas relancer si le compteur vient d'être perdu
+      condition: state
+      entity_id: binary_sensor.zendure_compteur_reseau_ok
+      state: 'on'
+    - action: automation.turn_on
+      target:
+        entity_id: automation.zendure_pilotage_global
+    - alias: Le Pilotage doit repartir (au plus tard à son passage des 5 min)
+      wait_template: "{% set t = state_attr('automation.zendure_pilotage_global', 'last_triggered') %}{{ t is not none and (now() - t).total_seconds() < 60 }}"
+      timeout: 00:06:00
+      continue_on_timeout: true
+    - variables:
+        repris: '{{ wait.completed }}'
+    - action: script.turn_on
+      target:
+        entity_id: script.zendure_notifier
+      data:
+        variables:
+          titre: "{{ '✅ Pilotage solaire relancé' if repris else '🔴 Pilotage solaire toujours arrêté' }}"
+          message: "Il ne tournait plus depuis {{ (age / 60) | round(0) }} min. Constat : {{ 'automatisation désactivée' if etat == 'off' else ('exécution bloquée en cours' if en_cours > 0 else 'active mais plus déclenchée') }}."
+          notification_id: zendure_garde_pilotage
+  - repeat:
+      for_each: '{{ bloques }}'
+      sequence:
+      - variables:
+          kit: '{{ repeat.item }}'
+          sortie: number.zendure_{{ repeat.item }}_outputlimit
+          avant: "{{ states('number.zendure_' ~ repeat.item ~ '_outputlimit') }}"
+      - if:
+        - condition: template
+          value_template: "{{ states(sortie) | float(0) > 0 and is_state('input_boolean.zendure_calibrage_' ~ kit, 'off') and is_state('input_boolean.zendure_charge_urgence_' ~ kit, 'off') and not is_state('sensor.zendure_' ~ kit ~ '_socstatus', 'calibrating') }}"
+        then:
+        - action: number.set_value
+          continue_on_error: true
+          target:
+            entity_id: '{{ sortie }}'
+          data:
+            value: 0
+        - wait_template: '{{ states(sortie) | float(-1) == 0 }}'
+          timeout: 00:00:30
+          continue_on_timeout: true
+        - variables:
+            direct: '{{ wait.completed }}'
+        - if:
+          - condition: template
+            value_template: '{{ not direct }}'
+          then:
+          - action: select.select_option
+            continue_on_error: true
+            target:
+              entity_id: select.zendure_{{ kit }}_acmode
+            data:
+              option: Output mode
+          - delay:
+              seconds: 3
+          - action: number.set_value
+            continue_on_error: true
+            target:
+              entity_id: '{{ sortie }}'
+            data:
+              value: 0
+          - wait_template: '{{ states(sortie) | float(-1) == 0 }}'
+            timeout: 00:00:30
+            continue_on_timeout: true
+        - variables:
+            debloque: '{{ states(sortie) | float(-1) == 0 }}'
+        - action: script.turn_on
+          target:
+            entity_id: script.zendure_notifier
+          data:
+            variables:
+              titre: "{{ '✅ ' ~ kit ~ ' débloqué' if debloque else '🔴 ' ~ kit ~ ' ne répond plus aux ordres' }}"
+              message: "Consigne figée à {{ avant }} W alors qu'il est à son Min SOC. {{ 'Il a obéi au premier rappel.' if direct else ('Il a obéi après réveil.' if debloque else 'Ni rappel ni réveil : vérifier le kit et sa connexion.') }}"
+              notification_id: zendure_garde_{{ kit }}
 - id: zendure_mk_commutations
   alias: Zendure - Compteurs de commutations relais
   description: "Compte les bascules de mode AC et d'export (usure des relais). Remise à zéro à minuit."
@@ -1916,3 +2570,35 @@ automation:
   - action: input_boolean.turn_on
     target:
       entity_id: input_boolean.zendure_init_ok
+- id: zendure_mk_valeurs_defaut_2_1
+  alias: Zendure - Valeurs par défaut (nouveautés 2.1)
+  description: Met à leur valeur conseillée les seuls réglages ajoutés en 2.1. Ne touche pas aux réglages existants. Ne fait plus rien ensuite.
+  mode: single
+  triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: event
+    event_type: automation_reloaded
+  conditions:
+  - condition: state
+    entity_id: input_boolean.zendure_init_2_1_ok
+    state: 'off'
+  actions:
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.zendure_reglage_calibrage_recharge
+    data:
+      value: 400
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.zendure_reglage_compteur_fige
+    data:
+      value: 10
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.zendure_recharge_manuelle_cible
+    data:
+      value: 50
+  - action: input_boolean.turn_on
+    target:
+      entity_id: input_boolean.zendure_init_2_1_ok
