@@ -2,7 +2,7 @@
 
 <a href="https://buymeacoffee.com/spyker67600" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="50"></a>
 
-Pilote **2 ou 3 kits Zendure SolarFlow** comme une seule installation, **100 % en local (MQTT), sans cloud**.
+Pilote **2 ou 3 kits Zendure SolarFlow** comme une seule installation, **en local (MQTT), sans passer par le cloud**.
 Le but : consommer ton solaire et tes batteries chez toi, sans rien offrir au réseau, et sans user les relais.
 
 > 🇬🇧 **English summary** at the bottom of this page.
@@ -37,6 +37,7 @@ Le but : consommer ton solaire et tes batteries chez toi, sans rien offrir au r�
 - **Home Assistant 2025.10 ou plus récent.**
 - **2 ou 3 kits Zendure SolarFlow** remontés **en MQTT local** dans Home Assistant (entités `electricLevel`, `outputLimit`, `inputLimit`, `acMode`, `minSoc`, `socStatus`, et les tensions de cellules `maxVol` / `minVol` / `batCur`).
 - **Un compteur de puissance au point de livraison** (Shelly EM / Pro EM, Linky + ZLinky, etc.). Positif quand tu consommes sur le réseau.
+- **Internet pour l'installation seulement** : téléchargement des fichiers et activation du MQTT local dans l'appli Zendure. Ensuite, la régulation communique uniquement sur ton réseau local. Les notifications sur téléphone, la météo et la prévision solaire ont besoin d'internet.
 
 > **Ce qui est testé.** La régulation tourne au quotidien chez l'auteur, sur 3 kits SolarFlow 800+ avec batteries AB2000. Le package générique de ce dépôt a été vérifié dans un Home Assistant de test avec des kits simulés, à 3 et à 2 kits. À **2 kits**, il n'a pas encore tourné sur du vrai matériel : retours bienvenus.
 
@@ -100,8 +101,8 @@ Si Home Assistant s'arrête, chaque kit **garde son dernier ordre** : il continu
 
 ## 🇬🇧 English summary
 
-Home Assistant package that runs **2–3 Zendure SolarFlow kits** as one system, **fully local over MQTT (no cloud)**, aiming at **zero grid export**.
+Home Assistant package that runs **2–3 Zendure SolarFlow kits** as one system, **locally over MQTT, without going through the cloud**, aiming at **zero grid export**.
 Solar goes to the house first; the remaining need is shared between batteries weighted by their usable charge (squared), with a "master" kit, full-battery bypass with hysteresis, winter mode that keeps heavy appliances on the grid, deferred min-SOC, **LFP calibration** that detects a real full charge from **cell voltage** and can be chained right after Zendure's own monthly calibration, a **BMS gauge plausibility check** that excludes a lying gauge from discharging, one-tap manual grid charging, and several watchdogs (low-SOC rescue, lost **or frozen** grid meter, stalled control loop, unresponsive or silent kit, clean-up after a restart).
-All thresholds are adjustable from the dashboard. Requires Home Assistant 2025.10+, local MQTT entities for the kits, and a grid power meter.
+All thresholds are adjustable from the dashboard. Requires Home Assistant 2025.10+, local MQTT entities for the kits, and a grid power meter. Internet is only needed for installation (downloads, enabling local MQTT in the Zendure app) and for extras such as phone notifications and weather.
 Optional animated SCADA dashboard (needs the HACS card *html-template-card*). License: GPL-3.0.
 Install: rename the Zendure devices to `Zendure Kit1/2/3`, drop the package and the Jinja file in place, edit the three `⚠️ À ADAPTER` lines, restart. Docs are in French; questions in English are welcome in the issues.

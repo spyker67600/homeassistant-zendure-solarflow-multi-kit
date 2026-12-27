@@ -61,4 +61,6 @@ Basée sur la régulation qui tourne en production chez l'auteur (V8.6), rendue 
 
 **Retiré de la base** (trop spécifique à une installation) : ventilation des hubs, réveil HTTP au démarrage, briefing météo, HUD financier, bascule cloud/zenSDK et export (ces deux derniers remplacés dans le SCADA par Mode hiver et Calibrage auto).
 
-## 1.x — version initiale (archivée dans la branche `v1-archive`)
+## 1.x — version initiale
+
+Remplacée par la 2.0. Elle reste consultable dans l'historique des commits.
